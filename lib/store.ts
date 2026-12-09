@@ -14,6 +14,8 @@ export interface PlayRec {
   guesses: GuessRec[]; score: number; startedAt: number; finishedAt?: number;
 }
 export interface PackItem { id: string; playerId: string; order: Key[]; snap: Snap; answer: PlayerCard; addedAt: number }
+/** A player in the "Đoán rating" set; lives in room_pack next to PackItem rows, told apart by `kind` (PackItem has none). */
+export interface RatingPackItem { id: string; kind: "rating"; playerId: string; card: PlayerCard; addedAt: number }
 export interface RoomRes { guesses: GuessRec[]; score: number; done: boolean }
 export interface RoomRec {
   code: string; hostId: string; hostName: string; used: string[]; phase: "lobby" | "turn" | "end" | "closed"; game: number; turn: number; deadline: number;
@@ -22,6 +24,8 @@ export interface RoomRec {
   secret: { kind: string; key: string; data: unknown } | null;
   /** Program snapshot taken when the session started, the 0-based question index in it, and session totals per player. */
   program: Program | null; step: number; total: Record<string, number>;
+  /** Uniscore player ids that appeared in this session, so no game re-uses one another game already showed. */
+  shown: string[];
   version: number; createdAt: number; updatedAt: number;
 }
 
@@ -43,8 +47,10 @@ export interface Store {
   /** Writes only if the stored version still equals r.version - 1 (optimistic lock). */
   updateRoom(r: RoomRec): Promise<boolean>;
   openRooms(): Promise<RoomRec[]>;
+  /** The "Đoán cầu thủ" set only. */
   listPack(): Promise<PackItem[]>;
-  savePackItem(p: PackItem): Promise<void>;
+  listRatingPack(): Promise<RatingPackItem[]>;
+  savePackItem(p: PackItem | RatingPackItem): Promise<void>;
   deletePackItem(id: string): Promise<void>;
   getProgram(): Promise<Program | null>;
   saveProgram(p: Program): Promise<void>;
@@ -72,9 +78,11 @@ class MemoryStore implements Store {
   async insertRoom(r: RoomRec) { if (this.rooms.has(r.code)) return false; this.rooms.set(r.code, structuredClone(r)); return true; }
   async updateRoom(r: RoomRec) { const cur = this.rooms.get(r.code); if (!cur || cur.version !== r.version - 1) return false; this.rooms.set(r.code, structuredClone(r)); return true; }
   async openRooms() { return [...this.rooms.values()].filter((r) => r.phase !== "closed" && Date.now() - r.updatedAt < 45 * 60_000).map((r) => structuredClone(r)); }
-  pack = new Map<string, PackItem>();
-  async listPack() { return [...this.pack.values()].sort((a, b) => b.addedAt - a.addedAt).map((p) => structuredClone(p)); }
-  async savePackItem(p: PackItem) { this.pack.set(p.id, structuredClone(p)); }
+  pack = new Map<string, PackItem | RatingPackItem>();
+  private sorted() { return [...this.pack.values()].sort((a, b) => b.addedAt - a.addedAt).map((p) => structuredClone(p)); }
+  async listPack() { return this.sorted().filter((p): p is PackItem => !("kind" in p)); }
+  async listRatingPack() { return this.sorted().filter((p): p is RatingPackItem => "kind" in p && p.kind === "rating"); }
+  async savePackItem(p: PackItem | RatingPackItem) { this.pack.set(p.id, structuredClone(p)); }
   async deletePackItem(id: string) { this.pack.delete(id); }
   program: Program | null = null;
   async getProgram() { return this.program ? structuredClone(this.program) : null; }
@@ -137,8 +145,10 @@ export class SupabaseStore implements Store {
     const rows = (await this.one<{ data: RoomRec }[]>(this.db.from("rooms").select("data").neq("phase", "closed").gte("updated_at", since).order("updated_at", { ascending: false }).limit(30))) ?? [];
     return rows.map((r) => r.data);
   }
-  async listPack() { return ((await this.one<{ data: PackItem }[]>(this.db.from("room_pack").select("data").order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
-  async savePackItem(p: PackItem) { const { error } = await this.db.from("room_pack").upsert({ id: p.id, created_at: new Date(p.addedAt).toISOString(), data: p }); if (error) throw error; }
+  // Filter by kind in the query so one set never eats the other's share of the row limit.
+  async listPack() { return ((await this.one<{ data: PackItem }[]>(this.db.from("room_pack").select("data").is("data->>kind", null).order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
+  async listRatingPack() { return ((await this.one<{ data: RatingPackItem }[]>(this.db.from("room_pack").select("data").eq("data->>kind", "rating").order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
+  async savePackItem(p: PackItem | RatingPackItem) { const { error } = await this.db.from("room_pack").upsert({ id: p.id, created_at: new Date(p.addedAt).toISOString(), data: p }); if (error) throw error; }
   async deletePackItem(id: string) { const { error } = await this.db.from("room_pack").delete().eq("id", id); if (error) throw error; }
   async getProgram() {
     const { data, error } = await this.db.from("room_program").select("data").eq("id", "main").maybeSingle();

@@ -13,16 +13,18 @@ export const playerGame: GameDef<PlayerSecret> = {
   labels: ["Quốc tịch", "Giải", "CLB", "Vị trí", "Tuổi", "Số áo"],
   turns: 5,
 
-  async pick(used) {
+  async pick(used, shown = new Set()) {
     const pack = await store().listPack();
-    const fresh = pack.filter((x) => !used.has("player:" + x.id));
-    const pool = fresh.length ? fresh : pack;
+    const unseen = pack.filter((x) => !shown.has(x.playerId));
+    const fresh = unseen.filter((x) => !used.has("player:" + x.id));
+    const pool = fresh.length ? fresh : unseen.length ? unseen : pack;
     if (!pool.length) return null;
     const x = pool[Math.floor(Math.random() * pool.length)];
     return { key: "player:" + x.id, secret: { playerId: x.playerId, order: x.order, snap: x.snap, answer: x.answer } };
   },
   clues: (s, revealed) => revealedClues(s.order, s.snap, revealed),
   hints: (s) => revealHint(s.order),
+  subject: (s) => s.playerId,
   hostCells: (s) => ({ cells: KEYS.map((k) => cell(k, s.snap)), step: KEYS.map((k) => s.order.indexOf(k)) }),
   answer: (s) => ({ name: s.answer.name, sub: s.answer.team, img: s.answer.img }),
 

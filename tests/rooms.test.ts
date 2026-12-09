@@ -236,3 +236,25 @@ test("between questions the ranking follows the session total", async () => {
   assert.ok(first.total > second.total, JSON.stringify(v.members));
   assert.equal(first.id, "a");
 });
+
+/* ---------- players shown this session (rating game cross-check) ---------- */
+test("legacy room without shown still starts and records the player", async () => {
+  await store().saveProgram({ rounds: [{ kind: "player", count: 1 }] });
+  const code = await room(A);
+  const raw = (await store().getRoom(code))!;
+  delete (raw as Partial<RoomRec>).shown;
+  await store().updateRoom({ ...raw, version: raw.version + 1 });
+  await startGame(code, H);
+  const r = (await store().getRoom(code))!;
+  assert.deepEqual(r.shown, [await secretPlayer(code)]);
+});
+
+test("shown resets on a fresh session", async () => {
+  await store().saveProgram({ rounds: [{ kind: "player", count: 1 }] });
+  const code = await room(A);
+  await startGame(code, H);
+  await finishQuestion(code);
+  await startGame(code, H); // program done → new session
+  const r = (await store().getRoom(code))!;
+  assert.deepEqual(r.shown, [await secretPlayer(code)]);
+});

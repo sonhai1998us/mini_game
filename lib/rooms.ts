@@ -34,6 +34,7 @@ export function normalizeRoom(r: RoomRec): RoomRec {
   r.program ??= null;
   r.step ??= 0;
   r.total ??= {};
+  r.shown ??= [];
   if (r.secret && !(r.secret as { kind?: string }).kind) r.secret = { kind: "player", key: "", data: r.secret };
   return r;
 }
@@ -74,7 +75,7 @@ export async function createRoom(host: PlayerRec): Promise<RoomRec> {
   const s = store();
   for (let i = 0; i < 8; i++) {
     const now = Date.now();
-    const r: RoomRec = { code: newCode(), hostId: host.id, hostName: host.nickname, used: [], phase: "lobby", game: 0, turn: 0, deadline: 0, members: [], res: {}, secret: null, program: null, step: 0, total: {}, version: 1, createdAt: now, updatedAt: now };
+    const r: RoomRec = { code: newCode(), hostId: host.id, hostName: host.nickname, used: [], phase: "lobby", game: 0, turn: 0, deadline: 0, members: [], res: {}, secret: null, program: null, step: 0, total: {}, shown: [], version: 1, createdAt: now, updatedAt: now };
     const existing = await s.getRoom(r.code);
     if (existing && existing.phase !== "closed") continue;
     if (existing ? await s.updateRoom({ ...r, version: existing.version + 1 }) : await s.insertRoom(r)) { void ping("rooms"); return r; }
@@ -109,16 +110,18 @@ export async function startGame(code: string, p: PlayerRec): Promise<RoomRec> {
   const program = fresh ? (await store().getProgram()) ?? DEFAULT_PROGRAM : room.program!;
   const step = fresh ? 0 : room.step + 1;
   const kind = locate(program, step)!.kind;
-  const picked = await gameOf(kind).pick(new Set(room.used));
+  const picked = await gameOf(kind).pick(new Set(room.used), new Set(fresh ? [] : room.shown));
   if (!picked) throw new Error(kind === "player" ? "Admin chưa soạn bộ đề cho phòng chơi" : "Không lấy được câu hỏi, thử lại");
   return mutate(code, (r, now) => {
     if (r.phase === "turn" || r.game !== room.game) return; // someone already moved the room on
     if (!r.members.length) throw new Error("Chưa có người chơi nào trong phòng");
-    if (fresh) { r.program = program; r.total = {}; }
+    if (fresh) { r.program = program; r.total = {}; r.shown = []; }
     r.step = step;
     r.game += 1; r.phase = "turn"; r.turn = 1; r.deadline = now + TURN_MS;
     r.secret = { kind, key: picked.key, data: picked.secret };
     r.used = [...new Set([...r.used, picked.key])];
+    const who = gameOf(kind).subject?.(picked.secret);
+    if (who) r.shown = [...new Set([...r.shown, who])];
     r.res = Object.fromEntries(r.members.map((m) => [m.id, { guesses: [], score: 0, done: false }]));
   });
 }
