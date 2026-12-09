@@ -47,11 +47,18 @@ create table if not exists room_pack (
   data jsonb not null
 );
 
+-- Round program the admin sets for "Chơi cùng nhau" rooms (one row, id = 'main').
+create table if not exists room_program (
+  id text primary key,
+  data jsonb not null
+);
+
 alter table players enable row level security;
 alter table rounds enable row level security;
 alter table plays enable row level security;
 alter table rooms enable row level security;
 alter table room_pack enable row level security;
+alter table room_program enable row level security;
 
 -- Newer Supabase projects do not grant table privileges to the API roles automatically.
 -- The server uses the secret (service_role) key, so give that role access. anon gets nothing.

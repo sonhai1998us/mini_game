@@ -1,19 +1,23 @@
 import { isAdmin } from "@/lib/auth";
 import { roundView } from "@/lib/daily";
 import { DEFAULT_ORDER, cardOf, cell, isKeyOrder, snapOf, type Key } from "@/lib/game";
+import { GAME_KINDS } from "@/lib/games";
 import { body, fail, ok } from "@/lib/http";
+import { DEFAULT_PROGRAM, validProgram } from "@/lib/program";
 import { ping } from "@/lib/realtime";
 import { store, type RoundRec } from "@/lib/store";
 import { POPULAR_IDS, getPlayer, imageUrl, randomFromClubs } from "@/lib/uniscore";
 
 async function state() {
   const s = store();
-  const [cur, hist, pack] = await Promise.all([s.currentRound(), s.listRounds(10), s.listPack()]);
+  const [cur, hist, pack, program] = await Promise.all([s.currentRound(), s.listRounds(10), s.listPack(), s.getProgram()]);
   const withPlays = async (r: RoundRec) => ({ ...roundView(r), answer: r.answer, plays: (await s.listPlays(r.id)).filter((p) => p.status !== "playing").length });
   return {
     current: cur ? await withPlays(cur) : null,
     history: await Promise.all(hist.filter((r) => r.id !== cur?.id).map(withPlays)),
     pack: pack.map((x) => ({ id: x.id, answer: x.answer, addedAt: x.addedAt })),
+    program: program ?? DEFAULT_PROGRAM,
+    kinds: GAME_KINDS,
   };
 }
 
@@ -40,10 +44,16 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!(await isAdmin())) return fail(401, "Cần đăng nhập admin");
-  const b = await body<{ action: string; playerId: string; order: Key[]; id: string; count: number }>(req);
+  const b = await body<{ action: string; playerId: string; order: Key[]; id: string; count: number; program: unknown }>(req);
   const s = store();
   const now = Date.now();
 
+  if (b.action === "program-save") {
+    const p = validProgram(b.program);
+    if (!p) return fail(400, "Chương trình không hợp lệ");
+    await s.saveProgram(p);
+    return ok(await state());
+  }
   if (b.action === "pack-add") {
     const p = typeof b.playerId === "string" ? await getPlayer(b.playerId) : null;
     if (!p) return fail(404, "Không lấy được dữ liệu cầu thủ, thử lại");

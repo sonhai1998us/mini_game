@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { Cell, Key, PlayerCard } from "@/lib/game";
 import type { RoundView } from "@/lib/daily";
+import type { Program } from "@/lib/program";
 import { Face } from "./Board";
 import Search from "./Search";
 import { ApiError, api } from "./client";
@@ -11,9 +12,41 @@ type RoundRow = RoundView & { answer: PlayerCard; plays: number };
 const LBL: Record<Key, string> = { nat: "Quốc tịch", league: "Giải", team: "CLB", pos: "Vị trí", age: "Tuổi", shirt: "Số áo" };
 const DEFAULT: Key[] = ["league", "pos", "nat", "age", "shirt", "team"];
 
+/** Round program for rooms: one row per round (game kind + number of questions). */
+function ProgramCard({ program, kinds, busy, onSave }: { program: Program; kinds: { kind: string; name: string }[]; busy: boolean; onSave: (p: Program) => void }) {
+  const [draft, setDraft] = useState<Program>(program);
+  useEffect(() => setDraft(program), [program]);
+  const set = (i: number, patch: Partial<Program["rounds"][number]>) => setDraft((d) => ({ rounds: d.rounds.map((r, j) => (j === i ? { ...r, ...patch } : r)) }));
+  const dirty = JSON.stringify(draft) !== JSON.stringify(program);
+  return (
+    <div className="card">
+      <h3>Chương trình phòng chơi</h3>
+      <p className="lead">Mỗi phòng chơi lần lượt các vòng dưới đây, câu hỏi được rút ngẫu nhiên. Phòng đang chơi giữ chương trình cũ tới khi chơi lại từ đầu.</p>
+      {draft.rounds.map((r, i) => (
+        <div key={i} className="prow">
+          <span className="mini">{i + 1}</span>
+          <span className="tx" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <select className="in" value={r.kind} aria-label={`Loại trò vòng ${i + 1}`} onChange={(e) => set(i, { kind: e.target.value })}>
+              {kinds.map((k) => <option key={k.kind} value={k.kind}>{k.name}</option>)}
+            </select>
+            <input className="in" type="number" min={1} max={10} value={r.count} aria-label={`Số câu vòng ${i + 1}`} style={{ width: 72 }}
+              onChange={(e) => set(i, { count: Math.max(1, Math.min(10, Math.round(Number(e.target.value)) || 1)) })} />
+            <small>câu</small>
+          </span>
+          <button className="ib" aria-label={`Xoá vòng ${i + 1}`} disabled={draft.rounds.length <= 1} onClick={() => setDraft((d) => ({ rounds: d.rounds.filter((_, j) => j !== i) }))}>✕</button>
+        </div>
+      ))}
+      <div className="eacts">
+        <button className="btn sec2" disabled={draft.rounds.length >= 10} onClick={() => setDraft((d) => ({ rounds: [...d.rounds, { kind: kinds[0]?.kind ?? "player", count: 3 }] }))}>+ Thêm vòng</button>
+        <button className="btn" disabled={busy || !dirty} onClick={() => onSave(draft)}>{dirty ? "Lưu chương trình" : "Đã lưu"}</button>
+      </div>
+    </div>
+  );
+}
+
 export default function Admin() {
   const ui = useUI();
-  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[]; pack: { id: string; answer: PlayerCard; addedAt: number }[] } | null>(null);
+  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[]; pack: { id: string; answer: PlayerCard; addedAt: number }[]; program: Program; kinds: { kind: string; name: string }[] } | null>(null);
   const [locked, setLocked] = useState(false);
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
@@ -108,9 +141,11 @@ export default function Admin() {
         {err ? <p className="err">{err}</p> : null}
       </div>
 
+      {state ? <ProgramCard program={state.program} kinds={state.kinds} busy={busy} onSave={(p) => void run({ action: "program-save", program: p }, "Đã lưu chương trình phòng chơi")} /> : null}
+
       <div className="card">
         <h3>Bộ đề cho phòng chơi ({state?.pack.length ?? 0})</h3>
-        <p className="lead">Chủ phòng chọn đề trong danh sách này (hoặc để ngẫu nhiên). Thêm từng người ở mục Chọn cầu thủ, hoặc lấy ngẫu nhiên cầu thủ giá trị cao từ đội hình 26 CLB lớn trên uniscore.</p>
+        <p className="lead">Câu đoán cầu thủ trong phòng được rút ngẫu nhiên từ danh sách này. Thêm từng người ở mục Chọn cầu thủ, hoặc lấy ngẫu nhiên cầu thủ giá trị cao từ đội hình 26 CLB lớn trên uniscore.</p>
         <div className="eacts" style={{ marginBottom: 6 }}>
           <button className="btn sec2" disabled={busy} onClick={() => void run({ action: "pack-random", count: 10 }, "Đã thêm cầu thủ ngẫu nhiên vào bộ đề phòng")}>{busy ? "Đang lấy…" : "Thêm 10 cầu thủ ngẫu nhiên"}</button>
         </div>

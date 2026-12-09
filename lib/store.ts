@@ -2,6 +2,7 @@
 // Every table is private (RLS on, no policies): only the server, with the service role key, reads or writes.
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import type { GuessRec, Key, PlayerCard, Snap } from "./game";
+import type { Program } from "./program";
 
 export interface PlayerRec { id: string; nickname: string }
 export interface RoundRec {
@@ -42,6 +43,8 @@ export interface Store {
   listPack(): Promise<PackItem[]>;
   savePackItem(p: PackItem): Promise<void>;
   deletePackItem(id: string): Promise<void>;
+  getProgram(): Promise<Program | null>;
+  saveProgram(p: Program): Promise<void>;
 }
 
 /* ---------------- in-memory (dev) ---------------- */
@@ -70,6 +73,9 @@ class MemoryStore implements Store {
   async listPack() { return [...this.pack.values()].sort((a, b) => b.addedAt - a.addedAt).map((p) => structuredClone(p)); }
   async savePackItem(p: PackItem) { this.pack.set(p.id, structuredClone(p)); }
   async deletePackItem(id: string) { this.pack.delete(id); }
+  program: Program | null = null;
+  async getProgram() { return this.program ? structuredClone(this.program) : null; }
+  async saveProgram(p: Program) { this.program = structuredClone(p); }
 }
 
 /* ---------------- Supabase ---------------- */
@@ -131,6 +137,8 @@ class SupabaseStore implements Store {
   async listPack() { return ((await this.one<{ data: PackItem }[]>(this.db.from("room_pack").select("data").order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
   async savePackItem(p: PackItem) { const { error } = await this.db.from("room_pack").upsert({ id: p.id, created_at: new Date(p.addedAt).toISOString(), data: p }); if (error) throw error; }
   async deletePackItem(id: string) { const { error } = await this.db.from("room_pack").delete().eq("id", id); if (error) throw error; }
+  async getProgram() { return (await this.one<{ data: Program }>(this.db.from("room_program").select("data").eq("id", "main").maybeSingle()))?.data ?? null; }
+  async saveProgram(p: Program) { const { error } = await this.db.from("room_program").upsert({ id: "main", data: p }); if (error) throw error; }
 }
 
 const g = globalThis as unknown as { __ctbaStore?: Store };
