@@ -12,9 +12,10 @@ export interface PlayRec {
   roundId: string; playerId: string; status: "playing" | "won" | "lost"; turn: number; deadline: number;
   guesses: GuessRec[]; score: number; startedAt: number; finishedAt?: number;
 }
+export interface PackItem { id: string; playerId: string; order: Key[]; snap: Snap; answer: PlayerCard; addedAt: number }
 export interface RoomRes { guesses: GuessRec[]; score: number; done: boolean }
 export interface RoomRec {
-  code: string; hostId: string; phase: "lobby" | "turn" | "end" | "closed"; game: number; turn: number; deadline: number;
+  code: string; hostId: string; hostName: string; used: string[]; phase: "lobby" | "turn" | "end" | "closed"; game: number; turn: number; deadline: number;
   members: PlayerRec[]; res: Record<string, RoomRes>;
   secret: { playerId: string; order: Key[]; snap: Snap; answer: PlayerCard } | null;
   version: number; createdAt: number; updatedAt: number;
@@ -38,6 +39,9 @@ export interface Store {
   /** Writes only if the stored version still equals r.version - 1 (optimistic lock). */
   updateRoom(r: RoomRec): Promise<boolean>;
   openRooms(): Promise<RoomRec[]>;
+  listPack(): Promise<PackItem[]>;
+  savePackItem(p: PackItem): Promise<void>;
+  deletePackItem(id: string): Promise<void>;
 }
 
 /* ---------------- in-memory (dev) ---------------- */
@@ -62,6 +66,10 @@ class MemoryStore implements Store {
   async insertRoom(r: RoomRec) { if (this.rooms.has(r.code)) return false; this.rooms.set(r.code, structuredClone(r)); return true; }
   async updateRoom(r: RoomRec) { const cur = this.rooms.get(r.code); if (!cur || cur.version !== r.version - 1) return false; this.rooms.set(r.code, structuredClone(r)); return true; }
   async openRooms() { return [...this.rooms.values()].filter((r) => r.phase !== "closed" && Date.now() - r.updatedAt < 45 * 60_000).map((r) => structuredClone(r)); }
+  pack = new Map<string, PackItem>();
+  async listPack() { return [...this.pack.values()].sort((a, b) => b.addedAt - a.addedAt).map((p) => structuredClone(p)); }
+  async savePackItem(p: PackItem) { this.pack.set(p.id, structuredClone(p)); }
+  async deletePackItem(id: string) { this.pack.delete(id); }
 }
 
 /* ---------------- Supabase ---------------- */
@@ -120,6 +128,9 @@ class SupabaseStore implements Store {
     const rows = (await this.one<{ data: RoomRec }[]>(this.db.from("rooms").select("data").neq("phase", "closed").gte("updated_at", since).order("updated_at", { ascending: false }).limit(30))) ?? [];
     return rows.map((r) => r.data);
   }
+  async listPack() { return ((await this.one<{ data: PackItem }[]>(this.db.from("room_pack").select("data").order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
+  async savePackItem(p: PackItem) { const { error } = await this.db.from("room_pack").upsert({ id: p.id, created_at: new Date(p.addedAt).toISOString(), data: p }); if (error) throw error; }
+  async deletePackItem(id: string) { const { error } = await this.db.from("room_pack").delete().eq("id", id); if (error) throw error; }
 }
 
 const g = globalThis as unknown as { __ctbaStore?: Store };

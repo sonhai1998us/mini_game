@@ -13,7 +13,7 @@ const DEFAULT: Key[] = ["league", "pos", "nat", "age", "shirt", "team"];
 
 export default function Admin() {
   const ui = useUI();
-  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[] } | null>(null);
+  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[]; pack: { id: string; answer: PlayerCard; addedAt: number }[] } | null>(null);
   const [locked, setLocked] = useState(false);
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
@@ -78,8 +78,8 @@ export default function Admin() {
       </div>
 
       <div className="card">
-        <h3>Bật đề mới</h3>
-        <p className="lead">Tìm cầu thủ (toàn bộ dữ liệu uniscore) hoặc bấm Ngẫu nhiên, sắp thứ tự lật gợi ý rồi bấm Bật đề ngay{cur ? ". Đề đang mở sẽ tự kết thúc" : ""}.</p>
+        <h3>Chọn cầu thủ</h3>
+        <p className="lead">Tìm cầu thủ (toàn bộ dữ liệu uniscore) hoặc bấm Ngẫu nhiên, sắp thứ tự lật gợi ý. Sau đó Bật đề ngay cho tab Đề đang mở{cur ? " (đề đang mở sẽ tự kết thúc)" : ""}, hoặc Thêm vào bộ đề phòng cho Chơi cùng nhau.</p>
         <div style={{ display: "flex", gap: 8 }}>
           <div style={{ flex: 1 }}><Search down icon={false} placeholder={cand ? "Đổi cầu thủ…" : "Tìm cầu thủ…"} onPick={(h) => void pick(h.id)} /></div>
           <button className="btn sec2" onClick={async () => { try { const r = await api<{ playerId: string }>("/api/admin?random=1"); await pick(r.playerId); } catch (e) { setErr((e as Error).message); } }}>Ngẫu nhiên</button>
@@ -99,12 +99,28 @@ export default function Admin() {
             </div>
             <div className="eacts">
               <button className="btn" disabled={busy} onClick={() => void run({ action: "open", playerId: cand.player.id, order }, "Đã bật đề mới, mọi người chơi được rồi")}>Bật đề ngay</button>
+              <button className="btn sec2" disabled={busy} onClick={() => void run({ action: "pack-add", playerId: cand.player.id, order }, `Đã thêm ${cand.player.name} vào bộ đề phòng chơi`)}>Thêm vào bộ đề phòng</button>
               <button className="btn sec2" onClick={() => void preview(cand.player.id, order)}>Chơi thử</button>
             </div>
           </>
         ) : null}
         {msg ? <p className="toast">{msg}</p> : null}
         {err ? <p className="err">{err}</p> : null}
+      </div>
+
+      <div className="card">
+        <h3>Bộ đề cho phòng chơi ({state?.pack.length ?? 0})</h3>
+        <p className="lead">Chủ phòng chọn đề trong danh sách này (hoặc để ngẫu nhiên). Thêm từng người ở mục Chọn cầu thủ, hoặc lấy ngẫu nhiên cầu thủ giá trị cao từ đội hình 26 CLB lớn trên uniscore.</p>
+        <div className="eacts" style={{ marginBottom: 6 }}>
+          <button className="btn sec2" disabled={busy} onClick={() => void run({ action: "pack-random", count: 10 }, "Đã thêm cầu thủ ngẫu nhiên vào bộ đề phòng")}>{busy ? "Đang lấy…" : "Thêm 10 cầu thủ ngẫu nhiên"}</button>
+        </div>
+        {state?.pack.map((x, i) => (
+          <div key={x.id} className="prow" style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
+            <span className="mini"><img src={x.answer.img} alt="" /></span>
+            <span className="tx"><b>{x.answer.name}</b><small>{x.answer.team}</small></span>
+            <button className="ib" aria-label={`Xoá ${x.answer.name}`} onClick={() => void run({ action: "pack-remove", id: x.id }, `Đã xoá ${x.answer.name} khỏi bộ đề`)}>✕</button>
+          </div>
+        ))}
       </div>
 
       {state?.history.length ? (

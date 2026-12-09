@@ -8,6 +8,6 @@ export async function GET() {
 export async function POST(req: Request) {
   const player = await currentPlayer(req);
   if (!player) return fail(401, "Hãy đặt tên trước khi chơi");
-  try { const r = await createRoom(player); return ok({ room: roomView(r, player) }); }
+  try { const r = await createRoom(player); return ok({ room: await roomView(r, player) }); }
   catch (e) { return fail(500, (e as Error).message); }
 }

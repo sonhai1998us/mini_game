@@ -128,5 +128,39 @@ const toHit = (p: PlayerInfo): SearchHit => ({
 });
 export const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").toLowerCase();
 
-// Well-known players used for "Ngẫu nhiên" and for live rooms.
+// Well-known players used for the admin's "Ngẫu nhiên" on the open round.
 export const POPULAR_IDS = MOCK_PLAYERS.filter((p) => (p.fans ?? 0) >= 100000).map((p) => p.id);
+
+// Big clubs whose squads feed "Thêm ngẫu nhiên" for the room puzzle set (uniscore team ids).
+export const BIG_CLUBS: [string, string][] = [
+  ["c467w80old4rt8p", "Arsenal"], ["s5ofw4kol50n5ek", "Man City"], ["jqcfxzpoe8jsdt6", "Liverpool"], ["m2q3xlroxdan2ed", "Chelsea"],
+  ["o014smco78js6pk", "Man Utd"], ["o014smco70js6pk", "Tottenham"], ["1z88sr5o6dsntsd", "Newcastle"], ["m2q3xlro86rn2ed", "Aston Villa"],
+  ["h5bhxp8o914r35v", "Real Madrid"], ["h5bhxp8o920r35v", "Barcelona"], ["2wogs0kowdms1xj", "Atl. Madrid"],
+  ["bm0nxitory5s3t6", "Bayern"], ["7au4xbkom4qr31c", "Dortmund"], ["7au4xbkomwqr31c", "Leverkusen"],
+  ["2es0s3kohl5ntnv", "Inter"], ["bm0nxito43hs3t6", "Milan"], ["h5bhxp8ov4gr35v", "Juventus"], ["7au4xbkoddrr31c", "Napoli"],
+  ["jy2us9toml0n7fj", "Roma"], ["jy2us9togw9n7fj", "Atalanta"], ["nkb1x23od47se70", "PSG"], ["nkb1x23ogl4se70", "Marseille"],
+  ["c9dxsq8oryrr5s2", "Benfica"], ["jqcfxzpoel7sdt6", "Porto"], ["no03wnpogygrah5", "Sporting"], ["neo1xasoe6zr6iv", "Al-Hilal"],
+];
+
+/** Squad of a club: ids with market value, so random picks lean to players people know. */
+export async function squad(teamId: string): Promise<{ id: string; name: string; value: number }[]> {
+  if (MOCK) return MOCK_PLAYERS.filter((p) => p.teamId === teamId).map((p) => ({ id: p.id, name: p.name, value: (p.fans ?? 0) * 100 }));
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const j = await get<any>(`football/team/${teamId}/players`, 6 * 3600).catch(() => null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (j?.data?.players ?? []).map((x: any) => x.player).filter((p: any) => p?.id).map((p: any) => ({ id: p.id, name: p.name, value: Number(p.marketValue) || 0 }));
+}
+
+/** Pick `n` well-valued players from random big clubs, skipping ids in `exclude`. */
+export async function randomFromClubs(n: number, exclude: Set<string>): Promise<string[]> {
+  const clubs = MOCK ? [...new Set(MOCK_PLAYERS.map((p) => p.teamId))].map((id) => [id, ""] as [string, string]) : [...BIG_CLUBS];
+  const picked: string[] = [];
+  for (let tries = 0; picked.length < n && tries < n * 4; tries++) {
+    const [teamId] = clubs[Math.floor(Math.random() * clubs.length)];
+    const list = (await squad(teamId)).filter((p) => !exclude.has(p.id) && !picked.includes(p.id));
+    const good = list.filter((p) => p.value >= 20_000_000);
+    const pool = good.length ? good : list;
+    if (pool.length) picked.push(pool[Math.floor(Math.random() * pool.length)].id);
+  }
+  return picked;
+}

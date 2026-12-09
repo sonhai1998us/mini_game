@@ -4,15 +4,16 @@ import { DEFAULT_ORDER, cardOf, cell, isKeyOrder, snapOf, type Key } from "@/lib
 import { body, fail, ok } from "@/lib/http";
 import { ping } from "@/lib/realtime";
 import { store, type RoundRec } from "@/lib/store";
-import { POPULAR_IDS, getPlayer, imageUrl } from "@/lib/uniscore";
+import { POPULAR_IDS, getPlayer, imageUrl, randomFromClubs } from "@/lib/uniscore";
 
 async function state() {
   const s = store();
-  const [cur, hist] = await Promise.all([s.currentRound(), s.listRounds(10)]);
+  const [cur, hist, pack] = await Promise.all([s.currentRound(), s.listRounds(10), s.listPack()]);
   const withPlays = async (r: RoundRec) => ({ ...roundView(r), answer: r.answer, plays: (await s.listPlays(r.id)).filter((p) => p.status !== "playing").length });
   return {
     current: cur ? await withPlays(cur) : null,
     history: await Promise.all(hist.filter((r) => r.id !== cur?.id).map(withPlays)),
+    pack: pack.map((x) => ({ id: x.id, answer: x.answer, addedAt: x.addedAt })),
   };
 }
 
@@ -39,9 +40,35 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   if (!(await isAdmin())) return fail(401, "Cần đăng nhập admin");
-  const b = await body<{ action: string; playerId: string; order: Key[] }>(req);
+  const b = await body<{ action: string; playerId: string; order: Key[]; id: string; count: number }>(req);
   const s = store();
   const now = Date.now();
+
+  if (b.action === "pack-add") {
+    const p = typeof b.playerId === "string" ? await getPlayer(b.playerId) : null;
+    if (!p) return fail(404, "Không lấy được dữ liệu cầu thủ, thử lại");
+    if ((await s.listPack()).some((x) => x.playerId === p.id)) return fail(409, `${p.name} đã có trong bộ đề`);
+    await s.savePackItem({ id: "k" + now.toString(36) + Math.random().toString(36).slice(2, 6), playerId: p.id, order: isKeyOrder(b.order) ? b.order : DEFAULT_ORDER, snap: snapOf(p), answer: cardOf(p), addedAt: now });
+    return ok(await state());
+  }
+  if (b.action === "pack-remove") {
+    if (typeof b.id === "string") await s.deletePackItem(b.id);
+    return ok(await state());
+  }
+  if (b.action === "pack-random") {
+    const have = new Set((await s.listPack()).map((x) => x.playerId));
+    const n = Math.max(1, Math.min(20, Number(b.count) || 10));
+    const ids = await randomFromClubs(n, have);
+    let added = 0;
+    for (const id of ids) {
+      const p = await getPlayer(id);
+      if (!p || !p.teamId || have.has(p.id)) continue;
+      await s.savePackItem({ id: "k" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), playerId: p.id, order: DEFAULT_ORDER, snap: snapOf(p), answer: cardOf(p), addedAt: Date.now() + added });
+      have.add(p.id); added++;
+    }
+    if (!added) return fail(502, "Không lấy được cầu thủ từ uniscore, thử lại");
+    return ok({ ...(await state()), added });
+  }
 
   if (b.action === "end") {
     const cur = await s.currentRound();

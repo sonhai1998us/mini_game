@@ -3,9 +3,9 @@
 Mini game đoán cầu thủ theo kiểu Wordle, dùng dữ liệu thật từ API uniscore.
 
 - **Đề đang mở**: admin bật đề lúc nào thì mọi người chơi lúc đó. 5 lượt, mỗi lượt 30 giây, mỗi lượt sai lật thêm 1 gợi ý.
-- **Chơi cùng nhau**: tạo phòng, mời bằng mã QR hoặc link; lượt chuyển khi mọi người đã trả lời hoặc hết giờ.
+- **Chơi cùng nhau**: người tạo phòng làm chủ phòng (không đoán): chọn đề từ bộ đề admin soạn, xem đáp án và tiến độ từng người, chuyển lượt hoặc mở ván mới. Người chơi vào bằng mã QR hoặc link; lượt chuyển khi mọi người đã trả lời hoặc hết giờ.
 - **Xếp hạng**: bảng điểm của đề hiện tại.
-- **Quản lý**: nhập passcode, tìm cầu thủ bất kỳ trên uniscore (hoặc Ngẫu nhiên), sắp thứ tự gợi ý, Bật đề ngay / Chơi thử / Kết thúc đề.
+- **Quản lý**: nhập passcode, tìm cầu thủ bất kỳ trên uniscore (hoặc Ngẫu nhiên), sắp thứ tự gợi ý, Bật đề ngay / Chơi thử / Kết thúc đề; soạn bộ đề cho phòng chơi (thêm từng người hoặc lấy ngẫu nhiên từ đội hình 26 CLB lớn).
 
 Đáp án và đồng hồ nằm ở server: trình duyệt chỉ nhận gợi ý đã lật và kết quả so sánh của từng lần đoán.
 

@@ -40,7 +40,22 @@ create table if not exists rooms (
 );
 create index if not exists rooms_open on rooms (phase, updated_at desc);
 
+-- Puzzle set the admin prepares for "Chơi cùng nhau" rooms.
+create table if not exists room_pack (
+  id text primary key,
+  created_at timestamptz not null default now(),
+  data jsonb not null
+);
+
 alter table players enable row level security;
 alter table rounds enable row level security;
 alter table plays enable row level security;
 alter table rooms enable row level security;
+alter table room_pack enable row level security;
+
+-- Newer Supabase projects do not grant table privileges to the API roles automatically.
+-- The server uses the secret (service_role) key, so give that role access. anon gets nothing.
+grant usage on schema public to service_role;
+grant all privileges on all tables in schema public to service_role;
+grant all privileges on all sequences in schema public to service_role;
+alter default privileges in schema public grant all on tables to service_role;
