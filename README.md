@@ -77,4 +77,3 @@ components/          giao diện (React)
 
 Điểm = điểm của lượt (1000, 800, 600, 400, 200) × (50% + 50% × số giây còn lại / 30).
 Gợi ý gần đúng (vàng): cùng châu lục (quốc tịch), giải cùng quốc gia, tuổi hoặc số áo lệch không quá 2.
-# mini_game
