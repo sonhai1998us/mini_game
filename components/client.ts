@@ -17,12 +17,15 @@ export const serverNow = () => Date.now() + offset;
 export function noteServerTime(t: unknown) { if (typeof t === "number") offset = t - Date.now(); }
 
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
-  const r = await fetch(path, {
-    method: init?.method ?? (init?.body ? "POST" : "GET"),
-    headers: { "content-type": "application/json", "x-player-token": token() },
-    body: init?.body ? JSON.stringify(init.body) : undefined,
-    cache: "no-store",
-  });
+  let r: Response;
+  try {
+    r = await fetch(path, {
+      method: init?.method ?? (init?.body ? "POST" : "GET"),
+      headers: { "content-type": "application/json", "x-player-token": token() },
+      body: init?.body ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+    });
+  } catch { throw new ApiError(0, "Mất kết nối mạng, thử lại"); } // network down/changed: status 0, never reached the server
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new ApiError(r.status, (j as { error?: string }).error || "Có lỗi, thử lại");
   const sn = (j as { serverNow?: number }).serverNow ?? (j as { room?: { serverNow?: number } }).room?.serverNow;

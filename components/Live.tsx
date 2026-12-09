@@ -5,7 +5,7 @@ import type { RoomView } from "@/lib/rooms";
 import Board, { Face, useTick } from "./Board";
 import ClubGrid from "./ClubGrid";
 import Search from "./Search";
-import { api, confetti, listen, serverNow } from "./client";
+import { ApiError, api, confetti, listen, serverNow } from "./client";
 import { Marks, Wait, initial, useUI } from "./ui";
 
 interface RoomItem { code: string; phase: string; turn: number; players: number; host: string; updatedAt: number }
@@ -139,7 +139,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
   const loadRooms = useCallback(async () => { try { setRooms((await api<{ rooms: RoomItem[] }>("/api/rooms")).rooms); } catch { /* keep last list */ } }, []);
   const loadRoom = useCallback(async (c: string) => {
     try { const r = (await api<{ room: RoomView }>(`/api/rooms/${c}`)).room; setRoom(r); return r; }
-    catch (e) { setErr((e as Error).message); return null; }
+    catch (e) { if (!(e instanceof ApiError && e.status === 0)) setErr((e as Error).message); return null; } // a missed poll retries in 2s
   }, []);
   const enter = (r: RoomView) => { setCode(r.code); setRoom(r); try { sessionStorage.setItem(KEY, r.code); } catch { /* ignore */ } };
   const exit = useCallback(() => { setCode(null); setRoom(null); try { sessionStorage.removeItem(KEY); } catch { /* ignore */ } void loadRooms(); }, [loadRooms]);
