@@ -23,7 +23,7 @@ export const clubGame: GameDef<ClubInfo> = {
   kind: "club",
   name: "Đoán CLB",
   input: "club-grid",
-  labels: ["Thành lập", "Sức chứa", "Danh hiệu", "HLV", "Giải", "Thành phố"],
+  labels: ["Năm", "Sân", "Cúp", "HLV", "Giải", "TP"], // short to fit 52px tiles on phones; cell tooltips spell them out
   turns: 5,
 
   async pick(used) {

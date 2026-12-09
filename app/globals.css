@@ -176,3 +176,12 @@ img{max-width:100%}
 .res .prow{text-align:left}
 @media (max-height:700px){.res .av2{width:64px;height:64px}.res .score{font-size:40px}}
 #fx{position:fixed;inset:0;pointer-events:none;z-index:30;width:100%;height:100%}
+/* "Đoán CLB" answer grid */
+.cg{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:6px;max-height:45vh;overflow-y:auto}
+.cgi{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px 6px;border-radius:12px;border:1.5px solid var(--tb);background:var(--tile);color:var(--ink);cursor:pointer;font-size:11px;font-weight:600;transition:border-color .15s,opacity .15s}
+.cgi img{width:30px;height:30px;object-fit:contain}
+.cgi span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cgi:not(:disabled):hover{border-color:var(--pri4)}
+.cgi:disabled{opacity:.28;cursor:default}
+.t span.sm{font-size:.58em}
+.nm .kick{display:block;color:var(--mute);font-size:13px;font-weight:600;margin-bottom:2px}

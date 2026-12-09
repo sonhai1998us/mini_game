@@ -18,7 +18,7 @@ test("registered as a game", () => {
   assert.equal(GAMES.club, clubGame);
   assert.equal(clubGame.input, "club-grid");
   assert.equal(clubGame.turns, 5);
-  assert.deepEqual(clubGame.labels, ["Thành lập", "Sức chứa", "Danh hiệu", "HLV", "Giải", "Thành phố"]);
+  assert.deepEqual(clubGame.labels, ["Năm", "Sân", "Cúp", "HLV", "Giải", "TP"]);
 });
 
 test("Arsenal cells", async () => {

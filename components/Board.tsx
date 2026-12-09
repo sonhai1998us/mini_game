@@ -11,7 +11,9 @@ export function Face({ c }: { c: Cell }) {
   const [broken, setBroken] = useState(false);
   if (c.img && !broken) return <img className={c.round ? "flag" : undefined} src={c.img} alt={c.label} title={c.label} onError={() => setBroken(true)} />;
   if (c.img) return <span className="fb" title={c.label}>{c.label}</span>;
-  return <span title={c.label}>{c.text}{c.arrow ? <sub>{c.arrow}</sub> : null}</span>;
+  // Short values (player game) stay big; longer ones (club capacity, city) shrink or wrap to fit the tile.
+  const n = c.text?.length ?? 0;
+  return <span className={n > 6 ? "fb" : n > 4 ? "sm" : undefined} title={c.label}>{c.text}{c.arrow ? <sub>{c.arrow}</sub> : null}</span>;
 }
 
 export function useTick(active: boolean, ms = 100) {
@@ -34,6 +36,8 @@ export interface BoardProps {
   labels?: string[];
   turns?: number;
   title: string;
+  /** Small line above the title (e.g. room progress). */
+  kicker?: string;
   sub: ReactNode;
   chips?: ReactNode;
   empty: ReactNode;
@@ -95,6 +99,7 @@ export default function Board(p: BoardProps) {
             </div>
           </div>
           <div className="nm">
+            {p.kicker ? <small className="kick">{p.kicker}</small> : null}
             <h2>{done && p.answer ? p.answer.name : p.title}</h2>
             <p>
               {p.ticking ? (

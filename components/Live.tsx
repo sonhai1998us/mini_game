@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import type { RoomView } from "@/lib/rooms";
 import Board, { Face, useTick } from "./Board";
+import ClubGrid from "./ClubGrid";
 import Search from "./Search";
 import { api, confetti, listen, serverNow } from "./client";
 import { Marks, Wait, initial, useUI } from "./ui";
@@ -237,7 +238,8 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
           deadline={room.phase === "turn" ? room.deadline : null}
           ticking={room.phase === "turn" && !me?.done}
           answer={room.answer}
-          title={where(room) ? `${room.info?.name} · ${where(room)}` : "???"}
+          title={room.info?.name ?? "???"}
+          kicker={where(room)}
           sub={done ? `${room.answer?.sub ?? ""} · ${me?.score ?? 0} điểm` : ""}
           onExpire={() => void loadRoom(room.code)}
           chips={
@@ -251,11 +253,12 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
               <button className="chip inv" onClick={() => ui.openSheet(<Invite code={room.code} />)}>+ Mời</button>
             </div>
           }
-          empty={<><b>Chưa có lượt đoán nào</b>{canAnswer ? "Gõ tên cầu thủ ở ô bên dưới." : "Đang chờ lượt mới."}</>}
+          empty={<><b>Chưa có lượt đoán nào</b>{canAnswer ? (room.info?.input === "club-grid" ? "Chọn một CLB ở bên dưới." : "Gõ tên cầu thủ ở ô bên dưới.") : "Đang chờ lượt mới."}</>}
         />
         <div className="dock">
           {err ? <p className="err" style={{ margin: "0 0 8px" }}>{err}</p> : null}
-          {canAnswer ? <Search key={`${room.game}:${room.turn}`} autoFocus exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(h) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: h.id })} />
+          {canAnswer && room.info?.input === "club-grid" && room.choices ? <ClubGrid choices={room.choices} disabled={busy} exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(id) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: id })} />
+            : canAnswer ? <Search key={`${room.game}:${room.turn}`} autoFocus exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(h) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: h.id })} />
             : room.phase === "turn" ? <Wait>{me?.done ? "Bạn đã đoán đúng! " : "Đã trả lời. "}Chờ {waitingFor || "các"} người nữa</Wait>
             : <button className="big" onClick={() => ui.openSheet(<RoomEnd code={room.code} />, "room")}>Bảng xếp hạng phòng</button>}
         </div>
