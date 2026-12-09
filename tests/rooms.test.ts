@@ -4,6 +4,7 @@ import { DEFAULT_ORDER, cardOf, snapOf } from "@/lib/game";
 import { MOCK_PLAYERS } from "@/lib/mockPlayers";
 import { LATE, createRoom, guessInRoom, joinRoom, readRoom, roomView, skipTurn, startGame } from "@/lib/rooms";
 import { store, type RoomRec } from "@/lib/store";
+import type { RatingSecret } from "@/lib/games/rating";
 
 const H = { id: "h", nickname: "Host" }, A = { id: "a", nickname: "An" }, B = { id: "b", nickname: "Bình" };
 const [p1, p2, p3] = MOCK_PLAYERS;
@@ -257,4 +258,80 @@ test("shown resets on a fresh session", async () => {
   await startGame(code, H); // program done → new session
   const r = (await store().getRoom(code))!;
   assert.deepEqual(r.shown, [await secretPlayer(code)]);
+});
+
+/* ---------- "Đoán rating" in rooms: sealed until the question ends ---------- */
+const RATING_THEN_PLAYER = { rounds: [{ kind: "rating", count: 1 }, { kind: "player", count: 1 }] };
+await store().savePackItem({ id: "rt-saka", kind: "rating", playerId: p1.id, card: cardOf(p1), addedAt: 1 });
+const ratingOf = async (code: string) => ((await store().getRoom(code))!.secret!.data as RatingSecret).rating;
+const guessFar = (r: number) => (r >= 6.5 ? "3.0" : "10.0"); // never within 0.1, so "ok" can't hide in a lucky guess
+
+test("rating question ends when everyone answered and totals add up", async () => {
+  await store().saveProgram(RATING_THEN_PLAYER);
+  const code = await room(A, B);
+  await startGame(code, H);
+  assert.equal((await view(code, A)).info?.kind, "rating");
+  await guessInRoom(code, A, 1, 1, "7");
+  const r = await guessInRoom(code, B, 1, 1, "8");
+  assert.equal(r.phase, "end");
+  assert.equal(r.total.a, r.res.a.score);
+  assert.equal(r.total.b, r.res.b.score);
+});
+
+test("nothing leaks while a rating question runs", async () => {
+  await store().saveProgram(RATING_THEN_PLAYER);
+  const code = await room(A, B);
+  await startGame(code, H);
+  const g = guessFar(await ratingOf(code));
+  await guessInRoom(code, A, 1, 1, g);
+  for (const who of [A, B, H]) {
+    const v = await view(code, who);
+    assert.equal(v.phase, "turn");
+    assert.equal(v.answer, undefined, who.id);
+    assert.ok(!/"rating":/.test(JSON.stringify(v)), who.id);
+    assert.ok(v.scene, who.id);
+    for (const m of v.members) { assert.equal(m.score, 0); assert.deepEqual(m.marks, []); assert.equal(m.done, false); assert.equal(m.guess, undefined); }
+    assert.equal(v.members.find((m) => m.id === "a")!.answered, true);
+    assert.equal(v.members.find((m) => m.id === "b")!.answered, false);
+  }
+  const me = (await view(code, A)).me!;
+  assert.equal(me.guesses[0].id, Number(g).toFixed(1));
+  assert.equal(me.guesses[0].ok, false);
+  assert.equal(me.score, 0); assert.equal(me.done, false); assert.equal(me.answered, true);
+});
+
+test("at the end everyone sees the rating and each guess; no answer is null", async () => {
+  await store().saveProgram(RATING_THEN_PLAYER);
+  const code = await room(A, B);
+  await startGame(code, H);
+  const rating = await ratingOf(code);
+  await guessInRoom(code, A, 1, 1, "6.5");
+  await skipTurn(code, H, 1, 1);
+  for (const who of [A, B, H]) {
+    const v = await view(code, who);
+    assert.equal(v.phase, "end");
+    assert.equal(v.answer?.name, rating.toFixed(1));
+    assert.equal(v.members.find((m) => m.id === "a")!.guess, "6.5");
+    assert.equal(v.members.find((m) => m.id === "b")!.guess, null);
+  }
+});
+
+test("a rating player is not the next 'Đoán cầu thủ' answer in the same session", async () => {
+  await store().saveProgram(RATING_THEN_PLAYER);
+  for (let i = 0; i < 5; i++) {
+    const code = await room(A);
+    await startGame(code, H);
+    assert.equal(((await store().getRoom(code))!.secret!.data as RatingSecret).player.id, p1.id); // only Saka in the rating set
+    await skipTurn(code, H, 1, 1);
+    await startGame(code, H);
+    assert.notEqual(await secretPlayer(code), p1.id);
+  }
+});
+
+test("a late rating answer is rejected", async () => {
+  await store().saveProgram(RATING_THEN_PLAYER);
+  const code = await room(A, B);
+  await startGame(code, H);
+  await skipTurn(code, H, 1, 1);
+  await assert.rejects(guessInRoom(code, A, 1, 1, "7"), { message: LATE });
 });

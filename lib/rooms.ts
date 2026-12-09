@@ -8,7 +8,11 @@ import { DEFAULT_PROGRAM, locate, questionCount } from "./program";
 import { ping } from "./realtime";
 import { store, type PlayerRec, type RoomRec } from "./store";
 
-export interface MemberView { id: string; nickname: string; answered: boolean; done: boolean; score: number; total: number; marks: number[] }
+export interface MemberView {
+  id: string; nickname: string; answered: boolean; done: boolean; score: number; total: number; marks: number[];
+  /** Sealed games, once the question ended: what this member answered (null: no answer). */
+  guess?: string | null;
+}
 export interface RoomView {
   code: string; phase: RoomRec["phase"]; game: number; turn: number; deadline: number; serverNow: number;
   hostName: string; isHost: boolean; isMember: boolean; members: MemberView[];
@@ -20,6 +24,8 @@ export interface RoomView {
   clues: (Cell | null)[]; hints: string[]; answer?: AnswerCard;
   /** Answer options while a list-answered game (club grid) is being played. */
   choices?: Choice[];
+  /** Game-specific question screen data (GameDef.scene), never the answer. */
+  scene?: unknown;
   /** Host only: the clues (null where players cannot see one yet), the 0-based reveal position of each column, and how many players can see so far. */
   host?: { cells: (Cell | null)[]; step: number[]; revealed: number; program: { kind: string; name: string; count: number }[] };
 }
@@ -171,31 +177,39 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
   const isHost = !!viewer && viewer.id === r.hostId;
   const mine = viewer && !isHost ? r.res[viewer.id] : undefined;
   const ended = r.phase === "end";
+  const g = r.secret ? gameOf(r.secret.kind) : null;
+  const data = r.secret?.data;
+  // Sealed games (one guess, scored by closeness): a score or a mark would give the answer away, so until the end only "answered" shows.
+  const sealed = !!g?.sealed && r.phase === "turn";
   const members: MemberView[] = r.members.map((m) => {
     const x = r.res[m.id];
-    return { id: m.id, nickname: m.nickname, answered: (x?.guesses.length ?? 0) >= r.turn, done: !!x?.done, score: x?.score ?? 0, total: r.total[m.id] ?? 0, marks: (x?.guesses ?? []).map((g) => (g.ok ? 2 : g.id ? 1 : 0)) };
+    const v: MemberView = { id: m.id, nickname: m.nickname, answered: (x?.guesses.length ?? 0) >= r.turn, done: !!x?.done, score: x?.score ?? 0, total: r.total[m.id] ?? 0, marks: (x?.guesses ?? []).map((g) => (g.ok ? 2 : g.id ? 1 : 0)) };
+    if (sealed) Object.assign(v, { done: false, score: 0, marks: [] });
+    if (g?.sealed && ended) v.guess = x?.guesses[0]?.id ?? null;
+    return v;
   });
   const at = r.program ? locate(r.program, r.step) : null;
   const finished = ended && !!r.program && r.step + 1 >= questionCount(r.program);
   // Rank by the session total shown next to each name (it already includes this question once ended); legacy rooms have no program.
   if (ended && r.program) members.sort((a, b) => b.total - a.total || b.score - a.score);
   else if (ended) members.sort((a, b) => b.score - a.score || a.marks.length - b.marks.length);
-  const g = r.secret ? gameOf(r.secret.kind) : null;
-  const data = r.secret?.data;
   const all = g ? g.labels.length : 0;
-  const showAll = ended || !!mine?.done;
+  const showAll = ended || (!sealed && !!mine?.done);
   const revealed = r.phase === "turn" ? r.turn + 1 : ended ? all : 0;
   const view: RoomView = {
     code: r.code, phase: r.phase, game: r.game, turn: r.turn, deadline: r.deadline, serverNow: Date.now(),
     hostName: r.hostName ?? "", isHost, isMember: !!viewer && r.members.some((m) => m.id === viewer.id), members,
     progress: at && r.secret ? { round: at.round, rounds: at.rounds, q: at.q, qs: at.qs, finished } : null,
-    me: mine ? { guesses: mine.guesses, score: mine.score, done: mine.done, answered: mine.guesses.length >= r.turn } : null,
+    me: mine ? (sealed
+      ? { guesses: mine.guesses.map((x) => ({ id: x.id, left: 0, ok: false })), score: 0, done: false, answered: mine.guesses.length >= r.turn }
+      : { guesses: mine.guesses, score: mine.score, done: mine.done, answered: mine.guesses.length >= r.turn }) : null,
     info: g ? { kind: g.kind, name: g.name, input: g.input, labels: g.labels, turns: g.turns } : null,
     clues: g ? g.clues(data, showAll ? all : revealed) : [],
     hints: g ? g.hints(data) : [],
     answer: showAll && g ? g.answer(data) : undefined, // the host too only learns it when the question ends
   };
   if (g?.choices && r.phase === "turn") view.choices = g.choices();
+  if (g?.scene) view.scene = g.scene(data);
   if (isHost) {
     const program = r.program ?? (await store().getProgram()) ?? DEFAULT_PROGRAM;
     const hc = g ? g.hostCells(data) : { cells: [], step: [] };
