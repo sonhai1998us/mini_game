@@ -1,0 +1,24 @@
+// The shape every room game follows. lib/rooms.ts only talks to games through this.
+import type { Cell, GuessRec } from "../game";
+
+export type InputKind = "player-search" | "club-grid";
+export interface AnswerCard { name: string; sub: string; img: string }
+export interface Choice { id: string; name: string; img: string }
+export interface Checked { rec: GuessRec; done: boolean; score: number }
+export interface GameInfo { kind: string; name: string; input: InputKind; labels: string[]; turns: number }
+
+export interface GameDef<S = unknown> extends GameInfo {
+  /** A random question, avoiding keys in `used` while possible. null when there is nothing to pick from. */
+  pick(used: Set<string>): Promise<{ key: string; secret: S } | null>;
+  /** Clue per column, null where not revealed yet. */
+  clues(s: S, revealed: number): (Cell | null)[];
+  /** Tooltip for each hidden column. */
+  hints(s: S): string[];
+  /** Every clue for the host, with the 0-based reveal position of each column. */
+  hostCells(s: S): { cells: Cell[]; step: number[] };
+  answer(s: S): AnswerCard;
+  /** Grade one answer (timeouts are recorded by rooms). Throws an Error with a Vietnamese message for an invalid answer. */
+  check(s: S, raw: string, turn: number, leftSec: number): Promise<Checked>;
+  /** Fixed answer options, for games answered from a list. */
+  choices?(): Choice[];
+}

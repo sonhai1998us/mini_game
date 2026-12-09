@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "UNISCORE_MOCK=1 node --experimental-transform-types --no-warnings --import ./scripts/ts-hooks.mjs --test \"tests/**/*.test.ts\""
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
