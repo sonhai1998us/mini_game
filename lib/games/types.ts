@@ -8,8 +8,10 @@ export interface Checked { rec: GuessRec; done: boolean; score: number }
 export interface GameInfo { kind: string; name: string; input: InputKind; labels: string[]; turns: number }
 
 export interface GameDef<S = unknown> extends GameInfo {
-  /** A random question, avoiding keys in `used` while possible. null when there is nothing to pick from. */
-  pick(used: Set<string>): Promise<{ key: string; secret: S } | null>;
+  /** A random question, avoiding keys in `used` and players in `shown` (uniscore ids already seen this session) while possible. null when there is nothing to pick from. */
+  pick(used: Set<string>, shown?: Set<string>): Promise<{ key: string; secret: S } | null>;
+  /** The uniscore player a question is about, so other games skip that player for the rest of the session. */
+  subject?(s: S): string | null;
   /** Clue per column, null where not revealed yet. */
   clues(s: S, revealed: number): (Cell | null)[];
   /** Tooltip for each hidden column. */
