@@ -176,7 +176,9 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
   const canAnswer = !!room && room.phase === "turn" && !!me && !me.done && !me.answered;
   useEffect(() => { ui.setPlaying(canAnswer); return () => ui.setPlaying(false); }, [canAnswer, ui]);
 
-  // players: confetti when I get it right, ranking sheet when the game ends
+  // players: confetti when I get it right, ranking sheet when the question ends
+  const endTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(endTimer.current), []);
   useEffect(() => {
     if (!room || room.isHost) return;
     const key = room.code + ":" + room.game;
@@ -184,9 +186,14 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     const done = !!room.me?.done;
     if (prev.key === key) {
       if (done && !prev.done) confetti();
-      if (room.phase === "end" && prev.phase === "turn") setTimeout(() => ui.openSheet(<RoomEnd code={room.code} />, "room"), 1200);
+      if (room.phase === "end" && prev.phase === "turn") endTimer.current = setTimeout(() => ui.openSheet(<RoomEnd code={room.code} />, "room"), 1200);
     }
-    if (room.phase === "turn" && prev.phase === "end" && ui.sheetKind === "room") ui.closeSheet();
+    // Once the room is no longer between questions, a results sheet must never cover the board:
+    // drop one still waiting to open (the host can start the next question within the delay) and close one already open.
+    if (room.phase !== "end") {
+      clearTimeout(endTimer.current);
+      if (ui.sheetKind === "room") ui.closeSheet();
+    }
     last.current = { key, phase: room.phase, done };
   }, [room, ui]);
 
