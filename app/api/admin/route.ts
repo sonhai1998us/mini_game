@@ -5,17 +5,19 @@ import { GAME_KINDS } from "@/lib/games";
 import { body, fail, ok } from "@/lib/http";
 import { DEFAULT_PROGRAM, validProgram } from "@/lib/program";
 import { ping } from "@/lib/realtime";
+import { PackError, addRatingPlayer, removeRatingPlayer } from "@/lib/ratingPack";
 import { store, type RoundRec } from "@/lib/store";
 import { POPULAR_IDS, getPlayer, imageUrl, randomFromClubs } from "@/lib/uniscore";
 
 async function state() {
   const s = store();
-  const [cur, hist, pack, program] = await Promise.all([s.currentRound(), s.listRounds(10), s.listPack(), s.getProgram()]);
+  const [cur, hist, pack, ratingPack, program] = await Promise.all([s.currentRound(), s.listRounds(10), s.listPack(), s.listRatingPack(), s.getProgram()]);
   const withPlays = async (r: RoundRec) => ({ ...roundView(r), answer: r.answer, plays: (await s.listPlays(r.id)).filter((p) => p.status !== "playing").length });
   return {
     current: cur ? await withPlays(cur) : null,
     history: await Promise.all(hist.filter((r) => r.id !== cur?.id).map(withPlays)),
     pack: pack.map((x) => ({ id: x.id, answer: x.answer, addedAt: x.addedAt })),
+    ratingPack: ratingPack.map((x) => ({ id: x.id, card: x.card, addedAt: x.addedAt })),
     program: program ?? DEFAULT_PROGRAM,
     kinds: GAME_KINDS,
   };
@@ -59,6 +61,15 @@ export async function POST(req: Request) {
     if (!p) return fail(404, "Không lấy được dữ liệu cầu thủ, thử lại");
     if ((await s.listPack()).some((x) => x.playerId === p.id)) return fail(409, `${p.name} đã có trong bộ đề`);
     await s.savePackItem({ id: "k" + now.toString(36) + Math.random().toString(36).slice(2, 6), playerId: p.id, order: isKeyOrder(b.order) ? b.order : DEFAULT_ORDER, snap: snapOf(p), answer: cardOf(p), addedAt: now });
+    return ok(await state());
+  }
+  if (b.action === "rating-add") {
+    try { await addRatingPlayer(b.playerId); }
+    catch (e) { if (e instanceof PackError) return fail(e.status, e.message); throw e; }
+    return ok(await state());
+  }
+  if (b.action === "rating-remove") {
+    await removeRatingPlayer(b.id);
     return ok(await state());
   }
   if (b.action === "pack-remove") {

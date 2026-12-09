@@ -46,12 +46,13 @@ function ProgramCard({ program, kinds, busy, onSave }: { program: Program; kinds
 
 export default function Admin() {
   const ui = useUI();
-  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[]; pack: { id: string; answer: PlayerCard; addedAt: number }[]; program: Program; kinds: { kind: string; name: string }[] } | null>(null);
+  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[]; pack: { id: string; answer: PlayerCard; addedAt: number }[]; ratingPack: { id: string; card: PlayerCard; addedAt: number }[]; program: Program; kinds: { kind: string; name: string }[] } | null>(null);
   const [locked, setLocked] = useState(false);
   const [pass, setPass] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [noteAt, setNoteAt] = useState<"pick" | "rating">("pick"); // which card shows msg/err
   const [cand, setCand] = useState<{ player: PlayerCard; cells: Record<Key, Cell> } | null>(null);
   const [order, setOrder] = useState<Key[]>(DEFAULT);
 
@@ -62,17 +63,17 @@ export default function Admin() {
   useEffect(() => { void load(); }, [load]);
 
   const pick = async (id: string) => {
-    setErr(""); setMsg("");
+    setErr(""); setMsg(""); setNoteAt("pick");
     try { setCand(await api(`/api/admin?player=${id}`)); } catch (e) { setErr((e as Error).message); }
   };
-  const run = async (body: Record<string, unknown>, okMsg: string) => {
-    setBusy(true); setErr("");
+  const run = async (body: Record<string, unknown>, okMsg: string, at: "pick" | "rating" = "pick") => {
+    setBusy(true); setErr(""); setMsg(""); setNoteAt(at);
     try { setState(await api("/api/admin", { body })); setMsg(okMsg); setCand(null); setOrder(DEFAULT); }
     catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const preview = async (playerId: string, ord: Key[]) => {
     try { const r = await api<{ previewId: string }>("/api/admin", { body: { action: "preview", playerId, order: ord } }); ui.setPreview(r.previewId); ui.go("play"); }
-    catch (e) { setErr((e as Error).message); }
+    catch (e) { setNoteAt("pick"); setErr((e as Error).message); }
   };
 
   if (locked) return (
@@ -137,8 +138,8 @@ export default function Admin() {
             </div>
           </>
         ) : null}
-        {msg ? <p className="toast">{msg}</p> : null}
-        {err ? <p className="err">{err}</p> : null}
+        {noteAt === "pick" && msg ? <p className="toast">{msg}</p> : null}
+        {noteAt === "pick" && err ? <p className="err">{err}</p> : null}
       </div>
 
       {state ? <ProgramCard program={state.program} kinds={state.kinds} busy={busy} onSave={(p) => void run({ action: "program-save", program: p }, "Đã lưu chương trình phòng chơi")} /> : null}
@@ -154,6 +155,21 @@ export default function Admin() {
             <span className="mini"><img src={x.answer.img} alt="" /></span>
             <span className="tx"><b>{x.answer.name}</b><small>{x.answer.team}</small></span>
             <button className="ib" aria-label={`Xoá ${x.answer.name}`} onClick={() => void run({ action: "pack-remove", id: x.id }, `Đã xoá ${x.answer.name} khỏi bộ đề`)}>✕</button>
+          </div>
+        ))}
+      </div>
+
+      <div className="card">
+        <h3>Bộ cầu thủ · Đoán rating ({state?.ratingPack.length ?? 0})</h3>
+        <p className="lead">Câu đoán rating rút ngẫu nhiên một cầu thủ trong danh sách này, rồi tự chọn một trận gần đây của cầu thủ đó.</p>
+        <Search down icon={false} placeholder="Tìm cầu thủ để thêm…" onPick={(h) => void run({ action: "rating-add", playerId: h.id }, `Đã thêm ${h.name} vào bộ Đoán rating`, "rating")} />
+        {noteAt === "rating" && msg ? <p className="toast">{msg}</p> : null}
+        {noteAt === "rating" && err ? <p className="err">{err}</p> : null}
+        {state?.ratingPack.map((x, i) => (
+          <div key={x.id} className="prow" style={{ animationDelay: `${Math.min(i, 12) * 0.03}s` }}>
+            <span className="mini"><img src={x.card.img} alt="" /></span>
+            <span className="tx"><b>{x.card.name}</b><small>{x.card.team}</small></span>
+            <button className="ib" aria-label={`Xoá ${x.card.name}`} onClick={() => void run({ action: "rating-remove", id: x.id }, `Đã xoá ${x.card.name} khỏi bộ Đoán rating`, "rating")}>✕</button>
           </div>
         ))}
       </div>
