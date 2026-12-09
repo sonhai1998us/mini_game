@@ -168,7 +168,8 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
   });
   const at = r.program ? locate(r.program, r.step) : null;
   const finished = ended && !!r.program && r.step + 1 >= questionCount(r.program);
-  if (finished) members.sort((a, b) => b.total - a.total);
+  // Rank by the session total shown next to each name (it already includes this question once ended); legacy rooms have no program.
+  if (ended && r.program) members.sort((a, b) => b.total - a.total || b.score - a.score);
   else if (ended) members.sort((a, b) => b.score - a.score || a.marks.length - b.marks.length);
   const g = r.secret ? gameOf(r.secret.kind) : null;
   const data = r.secret?.data;

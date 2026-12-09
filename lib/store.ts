@@ -82,7 +82,7 @@ class MemoryStore implements Store {
 }
 
 /* ---------------- Supabase ---------------- */
-class SupabaseStore implements Store {
+export class SupabaseStore implements Store {
   constructor(private db: SupabaseClient) {}
   private async one<T>(q: PromiseLike<{ data: unknown; error: unknown }>): Promise<T | null> {
     const { data, error } = await q; if (error) throw error; return (data as T) ?? null;
@@ -140,7 +140,13 @@ class SupabaseStore implements Store {
   async listPack() { return ((await this.one<{ data: PackItem }[]>(this.db.from("room_pack").select("data").order("created_at", { ascending: false }).limit(500))) ?? []).map((r) => r.data); }
   async savePackItem(p: PackItem) { const { error } = await this.db.from("room_pack").upsert({ id: p.id, created_at: new Date(p.addedAt).toISOString(), data: p }); if (error) throw error; }
   async deletePackItem(id: string) { const { error } = await this.db.from("room_pack").delete().eq("id", id); if (error) throw error; }
-  async getProgram() { return (await this.one<{ data: Program }>(this.db.from("room_program").select("data").eq("id", "main").maybeSingle()))?.data ?? null; }
+  async getProgram() {
+    const { data, error } = await this.db.from("room_program").select("data").eq("id", "main").maybeSingle();
+    // Table not created yet (schema.sql not re-run): behave as "no program" so the admin tab and rooms keep working.
+    if (error && ["PGRST205", "42P01"].includes((error as { code?: string }).code ?? "")) return null;
+    if (error) throw error;
+    return (data as { data: Program } | null)?.data ?? null;
+  }
   async saveProgram(p: Program) { const { error } = await this.db.from("room_program").upsert({ id: "main", data: p }); if (error) throw error; }
 }
 

@@ -195,3 +195,19 @@ test("room plays a club question", async () => {
   assert.equal(r.res.a.done, true);
   assert.ok(r.res.a.score > 0);
 });
+
+test("between questions the ranking follows the session total", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const code = await room(A, B);
+  await startGame(code, H);
+  await finishQuestion(code, A); // A scores ~1000 in turn 1
+  await startGame(code, H);
+  await skipTurn(code, H, 2, 1); await skipTurn(code, H, 2, 2);
+  await guessInRoom(code, B, 2, 3, await secretPlayer(code)); // B scores less, in turn 3
+  await finishQuestion(code);
+  const v = await view(code);
+  assert.equal(v.progress?.finished, false);
+  const [first, second] = v.members;
+  assert.ok(first.total > second.total, JSON.stringify(v.members));
+  assert.equal(first.id, "a");
+});
