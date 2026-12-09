@@ -1,0 +1,123 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import type { Cell, Key, PlayerCard } from "@/lib/game";
+import type { RoundView } from "@/lib/daily";
+import { Face } from "./Board";
+import Search from "./Search";
+import { ApiError, api } from "./client";
+import { hm, useUI } from "./ui";
+
+type RoundRow = RoundView & { answer: PlayerCard; plays: number };
+const LBL: Record<Key, string> = { nat: "Quốc tịch", league: "Giải", team: "CLB", pos: "Vị trí", age: "Tuổi", shirt: "Số áo" };
+const DEFAULT: Key[] = ["league", "pos", "nat", "age", "shirt", "team"];
+
+export default function Admin() {
+  const ui = useUI();
+  const [state, setState] = useState<{ current: RoundRow | null; history: RoundRow[] } | null>(null);
+  const [locked, setLocked] = useState(false);
+  const [pass, setPass] = useState("");
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [cand, setCand] = useState<{ player: PlayerCard; cells: Record<Key, Cell> } | null>(null);
+  const [order, setOrder] = useState<Key[]>(DEFAULT);
+
+  const load = useCallback(async () => {
+    try { setState(await api("/api/admin")); setLocked(false); }
+    catch (e) { if (e instanceof ApiError && e.status === 401) setLocked(true); else setErr((e as Error).message); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+
+  const pick = async (id: string) => {
+    setErr(""); setMsg("");
+    try { setCand(await api(`/api/admin?player=${id}`)); } catch (e) { setErr((e as Error).message); }
+  };
+  const run = async (body: Record<string, unknown>, okMsg: string) => {
+    setBusy(true); setErr("");
+    try { setState(await api("/api/admin", { body })); setMsg(okMsg); setCand(null); setOrder(DEFAULT); }
+    catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const preview = async (playerId: string, ord: Key[]) => {
+    try { const r = await api<{ previewId: string }>("/api/admin", { body: { action: "preview", playerId, order: ord } }); ui.setPreview(r.previewId); ui.go("play"); }
+    catch (e) { setErr((e as Error).message); }
+  };
+
+  if (locked) return (
+    <section className="view"><div className="panel">
+      <div className="card">
+        <h3>Nhập passcode admin</h3>
+        <form style={{ display: "flex", gap: 8, marginTop: 10 }} onSubmit={async (e) => {
+          e.preventDefault(); setErr("");
+          try { await api("/api/admin/login", { body: { passcode: pass } }); setPass(""); await load(); } catch (x) { setErr((x as Error).message); setPass(""); }
+        }}>
+          <input className="in" type="password" inputMode="numeric" value={pass} onChange={(e) => setPass(e.target.value)} aria-label="Passcode" style={{ letterSpacing: ".3em" }} />
+          <button className="btn">Mở</button>
+        </form>
+        {err ? <p className="err">{err}</p> : <p className="lead" style={{ margin: "10px 0 0", fontSize: 13 }}>Passcode đặt trong biến môi trường ADMIN_PASSCODE.</p>}
+      </div>
+    </div></section>
+  );
+
+  const cur = state?.current;
+  return (
+    <section className="view"><div className="panel">
+      <p className="lead">Bật đề lúc nào thì mọi người chơi lúc đó. Mỗi lúc chỉ có một đề đang mở.</p>
+      <div className="card">
+        <h3>Đề đang mở</h3>
+        {!state ? <p className="lead">Đang tải…</p> : cur ? (
+          <>
+            <div className="pick" style={{ marginTop: 6 }}>
+              <span className="mini"><img src={cur.answer.img} alt="" /></span>
+              <span><b>{cur.answer.name}</b><small>Đề #{cur.n} · mở lúc {hm(cur.startedAt)} · {cur.plays} người đã chơi</small></span>
+            </div>
+            <div className="eacts" style={{ marginTop: 12 }}>
+              <button className="btn ghost" disabled={busy} onClick={() => void run({ action: "end" }, `Đã kết thúc đề #${cur.n}`)}>Kết thúc đề</button>
+            </div>
+          </>
+        ) : <p className="lead" style={{ margin: 0 }}>Chưa có đề nào đang mở. Chọn cầu thủ bên dưới rồi bấm Bật đề ngay.</p>}
+      </div>
+
+      <div className="card">
+        <h3>Bật đề mới</h3>
+        <p className="lead">Tìm cầu thủ (toàn bộ dữ liệu uniscore) hoặc bấm Ngẫu nhiên, sắp thứ tự lật gợi ý rồi bấm Bật đề ngay{cur ? ". Đề đang mở sẽ tự kết thúc" : ""}.</p>
+        <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ flex: 1 }}><Search down icon={false} placeholder={cand ? "Đổi cầu thủ…" : "Tìm cầu thủ…"} onPick={(h) => void pick(h.id)} /></div>
+          <button className="btn sec2" onClick={async () => { try { const r = await api<{ playerId: string }>("/api/admin?random=1"); await pick(r.playerId); } catch (e) { setErr((e as Error).message); } }}>Ngẫu nhiên</button>
+        </div>
+        {cand ? (
+          <>
+            <div className="pick"><span className="mini"><img src={cand.player.img} alt="" /></span><span><b>{cand.player.name}</b><small>{cand.player.team}</small></span></div>
+            <div className="ord">
+              {order.map((k, i) => (
+                <div key={k} className="or">
+                  <div className="t"><Face c={cand.cells[k]} /></div>
+                  <span className="tx"><b>{i + 1}. {LBL[k]}: {cand.cells[k].label}</b><small>{i < 2 ? "Hiện sẵn khi bắt đầu" : `Lật sau lượt sai thứ ${i - 1}`}</small></span>
+                  <button disabled={i === 0} aria-label="Lên" onClick={() => setOrder((o) => { const n = [...o]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; return n; })}>↑</button>
+                  <button disabled={i === 5} aria-label="Xuống" onClick={() => setOrder((o) => { const n = [...o]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; return n; })}>↓</button>
+                </div>
+              ))}
+            </div>
+            <div className="eacts">
+              <button className="btn" disabled={busy} onClick={() => void run({ action: "open", playerId: cand.player.id, order }, "Đã bật đề mới, mọi người chơi được rồi")}>Bật đề ngay</button>
+              <button className="btn sec2" onClick={() => void preview(cand.player.id, order)}>Chơi thử</button>
+            </div>
+          </>
+        ) : null}
+        {msg ? <p className="toast">{msg}</p> : null}
+        {err ? <p className="err">{err}</p> : null}
+      </div>
+
+      {state?.history.length ? (
+        <div className="card">
+          <h3>Các đề trước</h3>
+          {state.history.map((r, i) => (
+            <div key={r.id} className="prow" style={{ animationDelay: `${i * 0.04}s` }}>
+              <span className="mini"><img src={r.answer.img} alt="" /></span>
+              <span className="tx"><b>{r.answer.name}</b><small>Đề #{r.n} · {hm(r.startedAt)} · {r.plays} người chơi</small></span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div></section>
+  );
+}
