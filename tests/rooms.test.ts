@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_ORDER, cardOf, snapOf } from "@/lib/game";
 import { MOCK_PLAYERS } from "@/lib/mockPlayers";
-import { createRoom, guessInRoom, joinRoom, readRoom, roomView, skipTurn, startGame } from "@/lib/rooms";
+import { LATE, createRoom, guessInRoom, joinRoom, readRoom, roomView, skipTurn, startGame } from "@/lib/rooms";
 import { store, type RoomRec } from "@/lib/store";
 
 const H = { id: "h", nickname: "Host" }, A = { id: "a", nickname: "An" }, B = { id: "b", nickname: "Bình" };
@@ -42,11 +42,28 @@ test("duplicate answer rejected", async () => {
   await assert.rejects(guessInRoom(code, A, 1, 2, wrong), { message: "Bạn đã trả lời đáp án này rồi" });
 });
 
-test("stale game/turn ignored", async () => {
+test("stale game/turn rejected, nothing recorded", async () => {
   const code = await room(A, B);
   await startGame(code, H);
-  const r = await guessInRoom(code, A, 1, 2, await secretPlayer(code));
-  assert.equal(r.res.a.guesses.length, 0);
+  await assert.rejects(guessInRoom(code, A, 1, 2, await secretPlayer(code)), { message: LATE });
+  assert.equal((await store().getRoom(code))!.res.a.guesses.length, 0);
+});
+
+test("answer arriving after the host skipped is rejected, not silently dropped", async () => {
+  const code = await room(A, B);
+  await startGame(code, H);
+  await skipTurn(code, H, 1, 1);
+  await assert.rejects(guessInRoom(code, A, 1, 1, wrongFor(await secretPlayer(code))), { message: LATE });
+});
+
+test("double tap after my own answer ended the turn stays quiet", async () => {
+  const code = await room(A);
+  await startGame(code, H);
+  const wrong = wrongFor(await secretPlayer(code));
+  const r = await guessInRoom(code, A, 1, 1, wrong); // only player → turn moves on
+  assert.equal(r.turn, 2);
+  const again = await guessInRoom(code, A, 1, 1, wrong);
+  assert.equal(again.res.a.guesses.length, 1);
 });
 
 test("timeout answer (null) is recorded without grading", async () => {

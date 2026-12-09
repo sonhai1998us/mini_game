@@ -128,6 +128,8 @@ export const skipTurn = (code: string, p: PlayerRec, game: number, turn: number)
   if (r.phase === "turn" && r.game === game && r.turn === turn) advance(r, now, true);
 });
 
+export const LATE = "Đã sang lượt mới trước khi câu trả lời tới nơi, lượt đó không được tính";
+
 export async function guessInRoom(code: string, p: PlayerRec, game: number, turn: number, answer: string | null): Promise<RoomRec> {
   const before = await store().getRoom(code);
   const secret = before ? normalizeRoom(before).secret : null;
@@ -135,7 +137,11 @@ export async function guessInRoom(code: string, p: PlayerRec, game: number, turn
   const graded = answer && secret ? await gameOf(secret.kind).check(secret.data, answer, turn, 0) : null;
   return mutate(code, async (r, now) => {
     advance(r, now);
-    if (r.phase !== "turn" || r.game !== game || r.turn !== turn || !r.secret || r.secret.key !== secret?.key) return;
+    if (r.phase !== "turn" || r.game !== game || r.turn !== turn || !r.secret || r.secret.key !== secret?.key) {
+      // A double tap after this player's own answer moved the turn on is harmless; otherwise the host or the clock beat the answer.
+      if (r.game === game && r.res[p.id]?.guesses[turn - 1]?.id) return;
+      throw new Error(LATE);
+    }
     const res = r.res[p.id];
     if (!res || res.done || res.guesses.length >= r.turn) return;
     if (!answer || !graded) { res.guesses.push({ id: null, left: 0, ok: false }); advance(r, now); return; }

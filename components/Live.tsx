@@ -10,6 +10,7 @@ import { Marks, Wait, initial, useUI } from "./ui";
 
 interface RoomItem { code: string; phase: string; turn: number; players: number; host: string; updatedAt: number }
 const KEY = "ctba:room";
+const END_HOLD_MS = 4000;
 const joinUrl = (code: string) => `${location.origin}/?room=${code}`;
 const where = (r: RoomView) => r.progress ? `Vòng ${r.progress.round}/${r.progress.rounds} · Câu ${r.progress.q}/${r.progress.qs}` : "";
 
@@ -58,7 +59,15 @@ function Players({ room, meId, title }: { room: RoomView; meId?: string; title?:
 function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string, unknown>) => Promise<unknown>; busy: boolean }) {
   const ui = useUI();
   const live = room.phase === "turn";
-  useTick(live);
+  // Players open the answer + ranking sheet 1.2s after a question ends; hold "next question" so they get to read it.
+  const [holdUntil, setHoldUntil] = useState(0);
+  const prevPhase = useRef(room.phase);
+  useEffect(() => {
+    if (room.phase === "end" && prevPhase.current === "turn") setHoldUntil(Date.now() + END_HOLD_MS);
+    prevPhase.current = room.phase;
+  }, [room.phase]);
+  const hold = Math.max(0, holdUntil - Date.now());
+  useTick(live || hold > 0);
   const left = live ? Math.max(0, (room.deadline - serverNow()) / 1000) : 0;
   const h = room.host;
   const between = room.phase === "lobby" || room.phase === "end";
@@ -110,8 +119,8 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
       </div></section>
       <div className="dock">
         {live ? <button className="big" disabled={busy} onClick={() => void act({ action: "skip", game: room.game, turn: room.turn })}>{room.turn < (room.info?.turns ?? 5) ? "Chuyển lượt ngay" : "Kết thúc câu"}</button>
-          : <button className="big" disabled={busy || !room.members.length} onClick={() => void act({ action: "start" })}>
-            {!room.members.length ? "Chờ người chơi vào" : !room.progress ? `Bắt đầu với ${room.members.length} người` : room.progress.finished ? "Chơi lại từ đầu" : "Câu tiếp theo"}
+          : <button className="big" disabled={busy || !room.members.length || hold > 0} onClick={() => void act({ action: "start" })}>
+            {hold > 0 ? `Mọi người đang xem kết quả… ${Math.ceil(hold / 1000)}` : !room.members.length ? "Chờ người chơi vào" : !room.progress ? `Bắt đầu với ${room.members.length} người` : room.progress.finished ? "Chơi lại từ đầu" : "Câu tiếp theo"}
           </button>}
       </div>
     </>
@@ -184,6 +193,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     const key = room.code + ":" + room.game;
     const prev = last.current;
     const done = !!room.me?.done;
+    if (prev.key && prev.key !== key) setErr(""); // a "too late" note belongs to the previous question
     if (prev.key === key) {
       if (done && !prev.done) confetti();
       if (room.phase === "end" && prev.phase === "turn") endTimer.current = setTimeout(() => ui.openSheet(<RoomEnd code={room.code} />, "room"), 1200);
@@ -265,7 +275,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
         <div className="dock">
           {err ? <p className="err" style={{ margin: "0 0 8px" }}>{err}</p> : null}
           {canAnswer && room.info?.input === "club-grid" && room.choices ? <ClubGrid choices={room.choices} disabled={busy} exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(id) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: id })} />
-            : canAnswer ? <Search key={`${room.game}:${room.turn}`} autoFocus exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(h) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: h.id })} />
+            : canAnswer ? <Search autoFocus exclude={(me?.guesses ?? []).flatMap((g) => (g.id ? [g.id] : []))} onPick={(h) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: h.id })} />
             : room.phase === "turn" ? <Wait>{me?.done ? "Bạn đã đoán đúng! " : "Đã trả lời. "}Chờ {waitingFor || "các"} người nữa</Wait>
             : <button className="big" onClick={() => ui.openSheet(<RoomEnd code={room.code} />, "room")}>Bảng xếp hạng phòng</button>}
         </div>
