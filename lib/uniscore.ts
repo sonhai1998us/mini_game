@@ -202,6 +202,11 @@ export interface Shot { x: number; y: number; type: string; xg: number | null; m
 
 const okId = (...ids: string[]) => ids.every((id) => /^[a-z0-9]{6,24}$/.test(id));
 
+/** The side a player played for: uniscore's playedForTeamMap holds the team id encoded (as in image URLs). "" when it matches neither. */
+export function sideOf(raw: string, home: { id: string }, away: { id: string }): string {
+  return [home.id, away.id].find((id) => id && (id === raw || encodeId(id) === raw)) ?? "";
+}
+
 /** About 30 latest matches, with the list's 1-decimal rating per match (null when uniscore has none). */
 export async function recentMatches(playerId: string): Promise<RatedMatch[]> {
   if (!okId(playerId)) return [];
@@ -211,11 +216,12 @@ export async function recentMatches(playerId: string): Promise<RatedMatch[]> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (d?.events ?? []).filter((e: any) => e?.id).map((e: any): RatedMatch => {
     const r = Number(d.statisticsMap?.[e.id]?.rating);
+    const home = { id: e.homeTeam?.id ?? "", name: e.homeTeam?.name ?? "" }, away = { id: e.awayTeam?.id ?? "", name: e.awayTeam?.name ?? "" };
     return {
       id: e.id, tournament: e.tournament?.name ?? "",
-      home: { id: e.homeTeam?.id ?? "", name: e.homeTeam?.name ?? "" }, away: { id: e.awayTeam?.id ?? "", name: e.awayTeam?.name ?? "" },
+      home, away,
       homeScore: Number(e.homeScore?.display) || 0, awayScore: Number(e.awayScore?.display) || 0, at: Number(e.startTimestamp) || 0,
-      teamId: d.playedForTeamMap?.[e.id] ?? "", rating: r > 0 ? r : null, bench: !!d.onBenchMap?.[e.id], finished: e.status?.type === "finished",
+      teamId: sideOf(String(d.playedForTeamMap?.[e.id] ?? ""), home, away), rating: r > 0 ? r : null, bench: !!d.onBenchMap?.[e.id], finished: e.status?.type === "finished",
     };
   });
 }
