@@ -6,6 +6,7 @@ import Board, { Face, useTick } from "./Board";
 import ClubGrid from "./ClubGrid";
 import Search from "./Search";
 import { ApiError, api, confetti, listen, serverNow } from "./client";
+import { RatingCard, RatingInput, closestLine, ratingLine, ratingOf } from "./RatingBoard";
 import { Marks, Wait, initial, useUI } from "./ui";
 
 interface RoomItem { code: string; phase: string; turn: number; players: number; host: string; updatedAt: number }
@@ -37,6 +38,7 @@ function Invite({ code }: { code: string }) {
 
 function Players({ room, meId, title }: { room: RoomView; meId?: string; title?: string }) {
   const playing = room.phase === "turn";
+  const rated = room.info?.input === "rating-slider";
   return (
     <div className="card">
       <h3>{title ?? `Người chơi (${room.members.length})`}</h3>
@@ -46,7 +48,7 @@ function Players({ room, meId, title }: { room: RoomView; meId?: string; title?:
           <span className="mini">{initial(m.nickname)}</span>
           <span className="tx">
             <b>{m.nickname}{m.id === meId ? " (bạn)" : ""}</b>
-            <small>{m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : playing ? (m.answered ? "Đã trả lời lượt này" : "Đang nghĩ…") : room.phase === "end" ? "Không đoán ra" : "Sẵn sàng"}{m.marks.length ? <Marks marks={m.marks} /> : null}</small>
+            <small>{rated && room.phase === "end" ? ratingLine(m, ratingOf(room)) : m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : playing ? (m.answered ? "Đã trả lời lượt này" : "Đang nghĩ…") : room.phase === "end" ? "Không đoán ra" : "Sẵn sàng"}{!rated && m.marks.length ? <Marks marks={m.marks} /> : null}</small>
           </span>
           {room.game > 0 ? <span className="sc" title="Tổng điểm cả buổi">{m.total + (playing ? m.score : 0)}</span> : null}
         </div>
@@ -75,7 +77,8 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
   return (
     <>
       <section className="view"><div className="panel">
-        {room.game > 0 && h && (live || room.answer) ? (
+        {room.info?.input === "rating-slider" && room.scene ? <div className="card"><RatingCard room={room} host /></div>
+        : room.game > 0 && h && (live || room.answer) ? (
           <div className="card">
             <div className="pick" style={{ marginTop: 0 }}>
               <span className="mini" style={{ width: 56, height: 56 }}>{room.answer ? <img src={room.answer.img} alt="" /> : "?"}</span>
@@ -199,7 +202,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     const done = !!room.me?.done;
     if (prev.key && prev.key !== key) setErr(""); // a "too late" note belongs to the previous question
     if (prev.key === key) {
-      if (done && !prev.done) confetti();
+      if (done && !prev.done && room.info?.input !== "rating-slider") confetti();
       if (room.phase === "end" && prev.phase === "turn") endTimer.current = setTimeout(() => ui.openSheet(<RoomEnd code={room.code} />, "room"), 1200);
     }
     // Once the room is no longer between questions, a results sheet must never cover the board:
@@ -215,17 +218,21 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     const [r, setR] = useState<RoomView | null>(room);
     useEffect(() => { void api<{ room: RoomView }>(`/api/rooms/${c}`).then((x) => setR(x.room)).catch(() => {}); }, [c]);
     if (!r) return null;
+    const rated = r.info?.input === "rating-slider";
+    const best = rated ? closestLine(r.members, ratingOf(r)) : null;
     return (
       <div className="res">
         {r.progress?.finished ? <p className="k1">Xếp hạng chung cuộc</p> : null}
         {r.answer ? <div className="av2"><img src={r.answer.img} alt="" /></div> : null}
-        <p className="k1">Đáp án câu này là</p>
+        <p className="k1">{rated ? "Rating thật là" : "Đáp án câu này là"}</p>
         <h3>{r.answer?.name}</h3>
+        {rated ? <p className="lead" style={{ margin: "2px 0 0" }}>{r.answer?.sub}</p> : null}
+        {rated && best ? <p className="rq-best">{best}</p> : null}
         <div className="card" style={{ marginTop: 12 }}>
           {r.members.map((m, i) => (
             <div key={m.id} className={`prow${m.id === ui.me?.id ? " me" : ""}`} style={{ animationDelay: `${i * 0.05}s` }}>
               <span className={`rk g${i + 1}`}>{i + 1}</span>
-              <span className="tx"><b>{m.nickname}</b><small>{m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : "Không đoán ra"}<Marks marks={m.marks} /></small></span>
+              <span className="tx"><b>{m.nickname}</b><small>{rated ? ratingLine(m, ratingOf(r)) : m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : "Không đoán ra"}{rated ? null : <Marks marks={m.marks} />}</small></span>
               <span className="sc" title="Tổng điểm cả buổi">{m.total}</span>
             </div>
           ))}
@@ -240,6 +247,24 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
 
   if (code && room && isHost && room.phase !== "closed") {
     return <>{err ? <p className="err" style={{ margin: "0 16px" }}>{err}</p> : null}<HostView room={room} busy={busy} act={async (b) => { const r = await act(room.code, b); if (b.action === "leave") exit(); return r; }} /></>;
+  }
+
+  if (inGame && room && room.info?.input === "rating-slider") {
+    const waitingFor = room.members.filter((m) => !m.answered).length;
+    return (
+      <>
+        <section className="view"><div className="panel">
+          <div className="card"><RatingCard room={room} meId={ui.me?.id} onExpire={() => void loadRoom(room.code)} /></div>
+          <Players room={room} meId={ui.me?.id} title={room.phase === "end" ? "Kết quả câu (điểm là tổng cả buổi)" : undefined} />
+        </div></section>
+        <div className="dock">
+          {err ? <p className="err" style={{ margin: "0 0 8px" }}>{err}</p> : null}
+          {canAnswer ? <RatingInput key={room.game} busy={busy} onGuess={(v) => void act(room.code, { action: "guess", game: room.game, turn: room.turn, answer: v })} />
+            : room.phase === "turn" ? <Wait>Bạn đoán {me?.guesses[0]?.id ?? "?"} · chờ {waitingFor || "các"} người nữa</Wait>
+            : <button className="big" onClick={() => ui.openSheet(<RoomEnd code={room.code} />, "room")}>Bảng xếp hạng phòng</button>}
+        </div>
+      </>
+    );
   }
 
   if (inGame && room) {
