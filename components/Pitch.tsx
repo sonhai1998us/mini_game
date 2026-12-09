@@ -31,7 +31,8 @@ export default function Pitch({ map }: { map: NonNullable<RatingScene["map"]> })
   const legend = map.type === "shot" ? [...new Map(map.shots.map((s) => [shotStyle(s.type)[1], shotStyle(s.type)[0]])).entries()] : [];
   return (
     <figure className="pitch">
-      <figcaption>{map.type === "heat" ? "Heat map: các vùng cầu thủ hoạt động" : `Shot map: ${map.shots.length} cú sút`} <span>→ hướng tấn công</span></figcaption>
+      {/* Heat points are raw pitch positions from both halves (teams swap ends), so only the shot map has a direction. */}
+      <figcaption>{map.type === "heat" ? "Heat map: các vùng cầu thủ hoạt động cả trận" : <>Shot map: {map.shots.length} cú sút <span>→ hướng tấn công</span></>}</figcaption>
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={map.type === "heat" ? "Heat map của cầu thủ" : "Shot map của cầu thủ"}>
         <defs>
           <radialGradient id={`h${id}`}>
