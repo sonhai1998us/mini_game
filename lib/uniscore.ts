@@ -1,4 +1,5 @@
 // Uniscore API client (server only). Falls back to the built-in sample players when UNISCORE_MOCK=1.
+import { MOCK_CLUBS } from "./mockClubs";
 import { MOCK_PLAYERS } from "./mockPlayers";
 
 export type Pos = "G" | "D" | "M" | "F" | "";
@@ -141,6 +142,29 @@ export const BIG_CLUBS: [string, string][] = [
   ["jy2us9toml0n7fj", "Roma"], ["jy2us9togw9n7fj", "Atalanta"], ["nkb1x23od47se70", "PSG"], ["nkb1x23ogl4se70", "Marseille"],
   ["c9dxsq8oryrr5s2", "Benfica"], ["jqcfxzpoel7sdt6", "Porto"], ["no03wnpogygrah5", "Sporting"], ["neo1xasoe6zr6iv", "Al-Hilal"],
 ];
+
+// "Đoán CLB" pool: the big clubs without Portugal and Saudi Arabia.
+const NOT_IN_CLUB_GAME = new Set(["Benfica", "Porto", "Sporting", "Al-Hilal"]);
+export const CLUB_IDS: [string, string][] = BIG_CLUBS.filter(([, name]) => !NOT_IN_CLUB_GAME.has(name));
+
+export interface ClubInfo {
+  id: string; name: string; founded: number | null; capacity: number | null; trophies: number | null;
+  coachNatId: string; coachNat: string; leagueId: string; leagueName: string; city: string;
+}
+const num = (x: unknown) => (typeof x === "number" && x > 0 ? x : null);
+
+/** Club facts used as "Đoán CLB" clues. */
+export async function getClub(teamId: string): Promise<ClubInfo | null> {
+  if (MOCK) return MOCK_CLUBS.find((c) => c.id === teamId) ?? null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const t = (await get<any>(`football/team/${teamId}`, 6 * 3600).catch(() => null))?.data?.team;
+  if (!t?.id) return null;
+  const ut = t.tournament?.uniqueTournament ?? {};
+  return {
+    id: t.id, name: t.name ?? "", founded: num(t.foundationDate), capacity: num(t.venue?.stadium?.capacity), trophies: num(t.generalInformation?.totalTrophies),
+    coachNatId: t.manager?.country_id ?? "", coachNat: t.manager?.nationality ?? "", leagueId: ut.id ?? "", leagueName: ut.name ?? "", city: t.venue?.city?.name ?? "",
+  };
+}
 
 /** Squad of a club: ids with market value, so random picks lean to players people know. */
 export async function squad(teamId: string): Promise<{ id: string; name: string; value: number }[]> {

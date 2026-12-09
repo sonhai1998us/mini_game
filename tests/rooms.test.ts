@@ -181,3 +181,17 @@ test("old room in end without a program starts a new session", async () => {
   assert.equal(r.step, 0);
   assert.deepEqual((await view("old2")).progress, { round: 1, rounds: 2, q: 1, qs: 2, finished: false });
 });
+
+test("room plays a club question", async () => {
+  await store().saveProgram({ rounds: [{ kind: "club", count: 1 }] });
+  const code = await room(A);
+  await startGame(code, H);
+  const v = await view(code, A);
+  assert.equal(v.info?.input, "club-grid");
+  assert.equal(v.choices?.length, 22);
+  assert.equal(v.clues.filter(Boolean).length, 2);
+  const id = ((await store().getRoom(code))!.secret!.data as { id: string }).id;
+  const r = await guessInRoom(code, A, 1, 1, id);
+  assert.equal(r.res.a.done, true);
+  assert.ok(r.res.a.score > 0);
+});
