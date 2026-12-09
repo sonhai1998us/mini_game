@@ -18,7 +18,10 @@ export interface RoomRes { guesses: GuessRec[]; score: number; done: boolean }
 export interface RoomRec {
   code: string; hostId: string; hostName: string; used: string[]; phase: "lobby" | "turn" | "end" | "closed"; game: number; turn: number; deadline: number;
   members: PlayerRec[]; res: Record<string, RoomRes>;
-  secret: { playerId: string; order: Key[]; snap: Snap; answer: PlayerCard } | null;
+  /** Current question: game kind, its key in `used`, and the game's own secret data. */
+  secret: { kind: string; key: string; data: unknown } | null;
+  /** Program snapshot taken when the session started, the 0-based question index in it, and session totals per player. */
+  program: Program | null; step: number; total: Record<string, number>;
   version: number; createdAt: number; updatedAt: number;
 }
 

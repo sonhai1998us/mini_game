@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import type { Cell, GuessRec, PlayerCard } from "@/lib/game";
+import type { Cell, GuessRec } from "@/lib/game";
 import { serverNow, vibrate } from "./client";
 
 export const LABELS = ["Quốc tịch", "Giải", "CLB", "Vị trí", "Tuổi", "Số áo"];
@@ -29,7 +29,10 @@ export interface BoardProps {
   turn: number;
   deadline: number | null;
   ticking: boolean;
-  answer?: PlayerCard;
+  answer?: { name: string; img: string };
+  /** Column labels and number of turns of the game being played (default: the player game). */
+  labels?: string[];
+  turns?: number;
   title: string;
   sub: ReactNode;
   chips?: ReactNode;
@@ -39,6 +42,7 @@ export interface BoardProps {
 
 export default function Board(p: BoardProps) {
   useTick(p.ticking && !!p.deadline);
+  const labels = p.labels ?? LABELS, turns = p.turns ?? 5;
   const ringRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLElement>(null);
   const mem = useRef({ key: "", rows: 0, clues: new Set<number>(), newRows: new Map<number, number>(), newClues: new Map<number, number>(), added: false, wasDone: false, revealUntil: 0 });
@@ -79,10 +83,10 @@ export default function Board(p: BoardProps) {
         <div className="who">
           <div className={`ring${low ? " low" : ""}`} ref={ringRef}>
             <svg viewBox="0 0 112 112">
-              {[0, 1, 2, 3, 4].map((i) => {
+              {Array.from({ length: turns }, (_, i) => {
                 const g = p.guesses[i];
                 const cls = g ? (g.ok ? "win" : "bad") : i === p.turn - 1 && p.phase === "playing" ? "cur" : "";
-                return <circle key={i} className={`seg ${cls}`} cx="56" cy="56" r="52" strokeDasharray={`${RO / 5 - 9} ${RO}`} strokeDashoffset={-(i * RO / 5 + 4.5)} />;
+                return <circle key={i} className={`seg ${cls}`} cx="56" cy="56" r="52" strokeDasharray={`${RO / turns - 9} ${RO}`} strokeDashoffset={-(i * RO / turns + 4.5)} />;
               })}
               <circle className="tm" cx="56" cy="56" r="45" strokeDasharray={RT} style={{ strokeDashoffset: p.ticking ? RT * (1 - left / 30) : done ? RT : 0 }} />
             </svg>
@@ -94,12 +98,12 @@ export default function Board(p: BoardProps) {
             <h2>{done && p.answer ? p.answer.name : p.title}</h2>
             <p>
               {p.ticking ? (
-                <>Lượt {p.turn}/5 <span className={`sec${low ? " low" : ""}`}>{Math.ceil(left)} giây</span>{p.phase === "playing" ? <span>+{Math.round(BASE[p.turn - 1] * (0.5 + 0.5 * left / 30))}</span> : null}</>
+                <>Lượt {p.turn}/{turns} <span className={`sec${low ? " low" : ""}`}>{Math.ceil(left)} giây</span>{p.phase === "playing" ? <span>+{Math.round(BASE[p.turn - 1] * (0.5 + 0.5 * left / 30))}</span> : null}</>
               ) : p.sub}
             </p>
           </div>
         </div>
-        <div className="lbls">{LABELS.map((l) => <span key={l}>{l}</span>)}</div>
+        <div className="lbls">{labels.map((l) => <span key={l}>{l}</span>)}</div>
         <div className="cols">
           {p.clues.map((c, i) => c
             ? <div key={i} className={`t${done ? " hit" : ""}${isNewClue(i) ? " flip" : ""}`}><Face c={c} /></div>
@@ -108,13 +112,13 @@ export default function Board(p: BoardProps) {
       </section>
       {p.chips}
       <section className="list" ref={listRef} aria-label="Các lượt đoán">
-        <div className="stick"><div className="lbls">{LABELS.map((l) => <span key={l}>{l}</span>)}</div></div>
+        <div className="stick"><div className="lbls">{labels.map((l) => <span key={l}>{l}</span>)}</div></div>
         {p.guesses.length ? [...p.guesses].map((g, i) => ({ g, i })).reverse().map(({ g, i }) => {
           const isNew = isNewRow(i);
           if (!g.id) return (
             <div key={i} className={`row to${isNew ? " new" : ""}`}>
               <div className="rh"><span className="mini">!</span><b>Hết giờ</b><small>Lượt đoán thứ {i + 1}</small></div>
-              <div className="cols">{LABELS.map((l) => <div key={l} className="t" />)}</div>
+              <div className="cols">{labels.map((l) => <div key={l} className="t" />)}</div>
             </div>
           );
           return (
