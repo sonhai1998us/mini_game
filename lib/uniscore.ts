@@ -1,6 +1,8 @@
 // Uniscore API client (server only). Falls back to the built-in sample players when UNISCORE_MOCK=1.
 import { MOCK_CLUBS } from "./mockClubs";
 import { MOCK_PLAYERS } from "./mockPlayers";
+import { MOCK_RATING } from "./mockRating";
+import type { RawStats } from "./rating";
 
 export type Pos = "G" | "D" | "M" | "F" | "";
 
@@ -187,4 +189,63 @@ export async function randomFromClubs(n: number, exclude: Set<string>): Promise<
     if (pool.length) picked.push(pool[Math.floor(Math.random() * pool.length)].id);
   }
   return picked;
+}
+
+/* ---------- "Đoán rating": a player's recent matches and their stats in one match ---------- */
+export interface RatedMatch {
+  id: string; tournament: string; home: { id: string; name: string }; away: { id: string; name: string };
+  homeScore: number; awayScore: number; at: number; /** unix seconds */
+  teamId: string; /** the side the player played for */ rating: number | null; bench: boolean; finished: boolean;
+}
+export interface HeatPoint { x: number; y: number }
+export interface Shot { x: number; y: number; type: string; xg: number | null; minute: number }
+
+const okId = (...ids: string[]) => ids.every((id) => /^[a-z0-9]{6,24}$/.test(id));
+
+/** About 30 latest matches, with the list's 1-decimal rating per match (null when uniscore has none). */
+export async function recentMatches(playerId: string): Promise<RatedMatch[]> {
+  if (!okId(playerId)) return [];
+  if (MOCK) return structuredClone(MOCK_RATING[playerId]?.matches ?? []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const d = (await get<any>(`football/player/${playerId}/events/last/0`, 3600).catch(() => null))?.data;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (d?.events ?? []).filter((e: any) => e?.id).map((e: any): RatedMatch => {
+    const r = Number(d.statisticsMap?.[e.id]?.rating);
+    return {
+      id: e.id, tournament: e.tournament?.name ?? "",
+      home: { id: e.homeTeam?.id ?? "", name: e.homeTeam?.name ?? "" }, away: { id: e.awayTeam?.id ?? "", name: e.awayTeam?.name ?? "" },
+      homeScore: Number(e.homeScore?.display) || 0, awayScore: Number(e.awayScore?.display) || 0, at: Number(e.startTimestamp) || 0,
+      teamId: d.playedForTeamMap?.[e.id] ?? "", rating: r > 0 ? r : null, bench: !!d.onBenchMap?.[e.id], finished: e.status?.type === "finished",
+    };
+  });
+}
+
+/** Every stat of a player in a match (uniscore's groups flattened), including the 2-decimal rating; null when unavailable. */
+export async function matchStats(eventId: string, playerId: string): Promise<RawStats | null> {
+  if (!okId(eventId, playerId)) return null;
+  if (MOCK) return structuredClone(MOCK_RATING[playerId]?.stats[eventId] ?? null);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const st = (await get<any>(`football/event/${eventId}/player/${playerId}/statistics/arrangement`, 3600).catch(() => null))?.data?.statistics;
+  if (!st || typeof st !== "object") return null;
+  const flat: RawStats = {};
+  for (const g of Object.values(st)) if (g && typeof g === "object") for (const [k, v] of Object.entries(g)) if (typeof v === "number" || typeof v === "string") flat[k] = v;
+  return Object.keys(flat).length ? flat : null;
+}
+
+export async function heatmap(eventId: string, playerId: string): Promise<HeatPoint[]> {
+  if (!okId(eventId, playerId)) return [];
+  if (MOCK) return structuredClone(MOCK_RATING[playerId]?.heat[eventId] ?? []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const pts: any[] = (await get<any>(`football/event/${eventId}/player/${playerId}/heatmap`, 3600).catch(() => null))?.data?.heatmap ?? [];
+  return pts.filter((p) => typeof p?.x === "number" && typeof p?.y === "number").map((p) => ({ x: p.x, y: p.y }));
+}
+
+export async function shotmap(eventId: string, playerId: string): Promise<Shot[]> {
+  if (!okId(eventId, playerId)) return [];
+  if (MOCK) return structuredClone(MOCK_RATING[playerId]?.shots[eventId] ?? []);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const xs: any[] = (await get<any>(`football/event/${eventId}/player/${playerId}/shotmap`, 3600).catch(() => null))?.data?.shotmap ?? [];
+  return xs.filter((s) => typeof s?.playerCoordinates?.x === "number").map((s) => ({
+    x: s.playerCoordinates.x, y: s.playerCoordinates.y, type: String(s.shotType ?? ""), xg: s.xg == null || s.xg === "" ? null : Number(s.xg), minute: Number(s.time) || 0,
+  }));
 }
