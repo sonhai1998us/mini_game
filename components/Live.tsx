@@ -75,19 +75,23 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
   return (
     <>
       <section className="view"><div className="panel">
-        {room.game > 0 && room.answer && h ? (
+        {room.game > 0 && h && (live || room.answer) ? (
           <div className="card">
             <div className="pick" style={{ marginTop: 0 }}>
-              <span className="mini" style={{ width: 56, height: 56 }}><img src={room.answer.img} alt="" /></span>
-              <span style={{ flex: 1 }}><small>{live ? "Đáp án câu này (chỉ chủ phòng thấy)" : "Đáp án câu vừa rồi"}</small><b>{room.answer.name}</b><small>{room.answer.sub}</small></span>
+              <span className="mini" style={{ width: 56, height: 56 }}>{room.answer ? <img src={room.answer.img} alt="" /> : "?"}</span>
+              <span style={{ flex: 1 }}>{room.answer
+                ? <><small>Đáp án câu vừa rồi</small><b>{room.answer.name}</b><small>{room.answer.sub}</small></>
+                : <><small>Đáp án</small><b>Ẩn đến hết câu</b><small>Chủ phòng cũng không biết trước</small></>}</span>
               {live ? <span className={`sec${left <= 5 ? " low" : ""}`} style={{ fontSize: 18 }}>{Math.ceil(left)}s</span> : null}
             </div>
             <p className="lead" style={{ margin: "12px 0 6px" }}>{where(room) ? `${where(room)} · ${room.info?.name} · ` : ""}{live ? `Lượt ${room.turn}/${room.info?.turns ?? 5} · ${answered}/${room.members.length} người đã trả lời · người chơi đang thấy ${h.revealed} gợi ý` : "Câu đã kết thúc"}</p>
             <div className="lbls">{(room.info?.labels ?? []).map((l) => <span key={l}>{l}</span>)}</div>
             <div className="cols">{h.cells.map((c, i) => {
               const step = h.step[i];
+              const when = step < 2 ? "Hiện khi bắt đầu" : `Lật sau lượt ${step - 1}`;
+              if (!c) return <div key={i} className="t q" title={when}>?</div>;
               const seen = step < h.revealed;
-              return <div key={i} className={`t${seen ? " hit" : ""}`} style={seen ? undefined : { opacity: 0.4 }} title={seen ? "Người chơi đang thấy" : step < 2 ? "Hiện khi bắt đầu" : `Lật sau lượt ${step - 1}`}><Face c={c} /></div>;
+              return <div key={i} className={`t${seen ? " hit" : ""}`} style={seen ? undefined : { opacity: 0.4 }} title={seen ? "Người chơi đang thấy" : when}><Face c={c} /></div>;
             })}</div>
           </div>
         ) : (

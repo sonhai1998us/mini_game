@@ -73,14 +73,22 @@ test("timeout answer (null) is recorded without grading", async () => {
   assert.deepEqual(r.res.a.guesses[0], { id: null, left: 0, ok: false });
 });
 
-test("host view shows every clue with its reveal step", async () => {
+test("host sees no answer and only revealed clues until the question ends", async () => {
   const code = await room(A);
   await startGame(code, H);
   const v = await roomView((await readRoom(code))!, H);
   assert.equal(v.host?.cells.length, 6);
   assert.equal(v.host?.step.length, 6);
   assert.equal(v.host?.revealed, 2);
-  assert.ok(v.answer?.name && v.answer.sub);
+  // While playing the host knows no more than the players: no answer, only the revealed clues.
+  assert.equal(v.answer, undefined);
+  assert.equal(v.host?.cells.filter(Boolean).length, 2);
+  await skipTurn(code, H, 1, 1);
+  assert.equal((await roomView((await readRoom(code))!, H)).host?.cells.filter(Boolean).length, 3);
+  for (let t = 2; t <= 5; t++) await skipTurn(code, H, 1, t);
+  const end = await roomView((await readRoom(code))!, H);
+  assert.ok(end.answer?.name && end.answer.sub);
+  assert.equal(end.host?.cells.filter(Boolean).length, 6);
 });
 
 test("legacy room keeps playing", async () => {

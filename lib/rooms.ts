@@ -20,8 +20,8 @@ export interface RoomView {
   clues: (Cell | null)[]; hints: string[]; answer?: AnswerCard;
   /** Answer options while a list-answered game (club grid) is being played. */
   choices?: Choice[];
-  /** Host only: every clue, the 0-based reveal position of each column, and how many players can see so far. */
-  host?: { cells: Cell[]; step: number[]; revealed: number; program: { kind: string; name: string; count: number }[] };
+  /** Host only: the clues (null where players cannot see one yet), the 0-based reveal position of each column, and how many players can see so far. */
+  host?: { cells: (Cell | null)[]; step: number[]; revealed: number; program: { kind: string; name: string; count: number }[] };
 }
 
 const CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -190,13 +190,15 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
     info: g ? { kind: g.kind, name: g.name, input: g.input, labels: g.labels, turns: g.turns } : null,
     clues: g ? g.clues(data, showAll ? all : revealed) : [],
     hints: g ? g.hints(data) : [],
-    answer: (showAll || isHost) && g ? g.answer(data) : undefined,
+    answer: showAll && g ? g.answer(data) : undefined, // the host too only learns it when the question ends
   };
   if (g?.choices && r.phase === "turn") view.choices = g.choices();
   if (isHost) {
     const program = r.program ?? (await store().getProgram()) ?? DEFAULT_PROGRAM;
+    const hc = g ? g.hostCells(data) : { cells: [], step: [] };
     view.host = {
-      ...(g ? g.hostCells(data) : { cells: [], step: [] }), revealed: Math.min(all, revealed),
+      // While a question runs the host sees only what players see; the reveal step still says when each column flips.
+      cells: hc.cells.map((c, i) => (r.phase !== "turn" || hc.step[i] < revealed ? c : null)), step: hc.step, revealed: Math.min(all, revealed),
       program: program.rounds.map((x) => ({ kind: x.kind, name: gameOf(x.kind).name, count: x.count })),
     };
   }
