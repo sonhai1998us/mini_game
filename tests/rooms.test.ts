@@ -81,3 +81,103 @@ test("legacy room keeps playing", async () => {
   assert.equal(r.res.a.done, true);
   assert.deepEqual(r.used, ["player:k1"]);
 });
+
+/* ---------- program walk + totals (Task 4) ---------- */
+const TWO_ROUNDS = { rounds: [{ kind: "player", count: 2 }, { kind: "player", count: 1 }] };
+
+/** Play the current question: `solver` answers right in turn 1, everyone else is skipped to the end. */
+async function finishQuestion(code: string, solver?: typeof A) {
+  let r = (await readRoom(code))!;
+  if (solver) r = await guessInRoom(code, solver, r.game, 1, await secretPlayer(code));
+  while (r.phase === "turn") r = await skipTurn(code, H, r.game, r.turn);
+  return r;
+}
+const view = async (code: string, who = H) => roomView((await readRoom(code))!, who);
+const totalOf = async (code: string, id: string) => (await view(code)).members.find((m) => m.id === id)?.total;
+
+test("walks rounds and finishes", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const code = await room(A, B);
+  await startGame(code, H);
+  assert.deepEqual((await view(code)).progress, { round: 1, rounds: 2, q: 1, qs: 2, finished: false });
+  await finishQuestion(code); await startGame(code, H);
+  assert.deepEqual((await view(code)).progress, { round: 1, rounds: 2, q: 2, qs: 2, finished: false });
+  await finishQuestion(code); await startGame(code, H);
+  assert.deepEqual((await view(code)).progress, { round: 2, rounds: 2, q: 1, qs: 1, finished: false });
+  await finishQuestion(code);
+  assert.equal((await view(code)).progress?.finished, true);
+  assert.deepEqual((await view(code)).host?.program, [{ kind: "player", name: "Đoán cầu thủ", count: 2 }, { kind: "player", name: "Đoán cầu thủ", count: 1 }]);
+});
+
+test("totals add across questions", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const code = await room(A, B);
+  await startGame(code, H);
+  const s1 = (await finishQuestion(code, A)).res.a.score;
+  await startGame(code, H);
+  const s2 = (await finishQuestion(code, A)).res.a.score;
+  assert.ok(s1 > 0 && s2 > 0);
+  assert.equal(await totalOf(code, "a"), s1 + s2);
+  assert.equal(await totalOf(code, "b"), 0);
+});
+
+test("restart after finished resets totals, keeps used", async () => {
+  await store().saveProgram({ rounds: [{ kind: "player", count: 1 }] });
+  const code = await room(A);
+  await startGame(code, H);
+  await finishQuestion(code, A);
+  assert.equal((await view(code)).progress?.finished, true);
+  const used = (await store().getRoom(code))!.used.length;
+  await startGame(code, H);
+  const r = (await store().getRoom(code))!;
+  assert.equal(r.step, 0);
+  assert.deepEqual(r.total, {});
+  assert.equal(r.used.length, Math.min(used + 1, 3)); // 3 pack items: grows until the pool repeats
+  assert.equal(await totalOf(code, "a"), 0);
+});
+
+test("program snapshot is kept until restart", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const code = await room(A);
+  await startGame(code, H);
+  await store().saveProgram({ rounds: [{ kind: "player", count: 5 }] });
+  await finishQuestion(code); await startGame(code, H);
+  assert.equal((await view(code)).progress?.qs, 2);
+  assert.equal((await view(code)).progress?.rounds, 2);
+  await finishQuestion(code); await startGame(code, H); await finishQuestion(code);
+  await startGame(code, H); // restart picks up the new program
+  assert.deepEqual((await view(code)).progress, { round: 1, rounds: 1, q: 1, qs: 5, finished: false });
+});
+
+test("late joiner starts at 0, a leaver does not break ranking", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const C = { id: "c", nickname: "Chi" };
+  const code = await room(A, B);
+  await startGame(code, H);
+  await finishQuestion(code, A);
+  await startGame(code, H);
+  await skipTurn(code, H, 2, 1);
+  const r = await joinRoom(code, C);
+  assert.equal(r.res.c.guesses.length, 1);
+  assert.equal(await totalOf(code, "c"), 0);
+  const { leaveRoom } = await import("@/lib/rooms");
+  await leaveRoom(code, B);
+  await finishQuestion(code);
+  const v = await view(code);
+  assert.deepEqual(v.members.map((m) => m.id).sort(), ["a", "c"]);
+  assert.ok((v.members.find((m) => m.id === "a")?.total ?? 0) > 0);
+});
+
+test("old room in end without a program starts a new session", async () => {
+  await store().saveProgram(TWO_ROUNDS);
+  const now = Date.now();
+  await store().insertRoom({
+    code: "old2", hostId: "h", hostName: "Host", used: [], phase: "end", game: 3, turn: 5, deadline: now,
+    members: [A], res: {}, secret: null, version: 1, createdAt: now, updatedAt: now,
+  } as unknown as RoomRec);
+  assert.equal((await view("old2")).progress, null);
+  await startGame("old2", H);
+  const r = (await store().getRoom("old2"))!;
+  assert.equal(r.step, 0);
+  assert.deepEqual((await view("old2")).progress, { round: 1, rounds: 2, q: 1, qs: 2, finished: false });
+});

@@ -4,21 +4,24 @@
 import { GRACE_MS, TURN_MS, type Cell, type GuessRec } from "./game";
 import { gameOf } from "./games";
 import type { AnswerCard, Choice, GameInfo } from "./games/types";
+import { DEFAULT_PROGRAM, locate, questionCount } from "./program";
 import { ping } from "./realtime";
 import { store, type PlayerRec, type RoomRec } from "./store";
 
-export interface MemberView { id: string; nickname: string; answered: boolean; done: boolean; score: number; marks: number[] }
+export interface MemberView { id: string; nickname: string; answered: boolean; done: boolean; score: number; total: number; marks: number[] }
 export interface RoomView {
   code: string; phase: RoomRec["phase"]; game: number; turn: number; deadline: number; serverNow: number;
   hostName: string; isHost: boolean; isMember: boolean; members: MemberView[];
   me: { guesses: GuessRec[]; score: number; done: boolean; answered: boolean } | null;
+  /** Where the session is in the program (1-based); null before the first question of a session. */
+  progress: { round: number; rounds: number; q: number; qs: number; finished: boolean } | null;
   /** The current question's game (labels, turns, answer input). */
   info: GameInfo | null;
   clues: (Cell | null)[]; hints: string[]; answer?: AnswerCard;
   /** Answer options while a list-answered game (club grid) is being played. */
   choices?: Choice[];
   /** Host only: every clue, the 0-based reveal position of each column, and how many players can see so far. */
-  host?: { cells: Cell[]; step: number[]; revealed: number };
+  host?: { cells: Cell[]; step: number[]; revealed: number; program: { kind: string; name: string; count: number }[] };
 }
 
 const CODE_CHARS = "abcdefghjkmnpqrstuvwxyz23456789";
@@ -60,7 +63,10 @@ function advance(r: RoomRec, now: number, force = false) {
   if (!force && !allAnswered && now <= r.deadline + GRACE_MS) return;
   for (const res of Object.values(r.res)) if (!res.done && res.guesses.length < r.turn) res.guesses.push({ id: null, left: 0, ok: false });
   const stillGuessing = r.members.some((m) => r.res[m.id] && !r.res[m.id].done);
-  if (r.turn >= (r.secret ? gameOf(r.secret.kind).turns : 5) || !stillGuessing) r.phase = "end";
+  if (r.turn >= (r.secret ? gameOf(r.secret.kind).turns : 5) || !stillGuessing) {
+    r.phase = "end";
+    for (const [id, x] of Object.entries(r.res)) r.total[id] = (r.total[id] ?? 0) + x.score;
+  }
   else { r.turn++; r.deadline = now + TURN_MS; }
 }
 
@@ -97,12 +103,19 @@ export async function startGame(code: string, p: PlayerRec): Promise<RoomRec> {
   if (!raw) throw new Error("Phòng không tồn tại");
   const room = normalizeRoom(raw);
   if (room.hostId !== p.id) throw new Error("Chỉ chủ phòng mới bắt đầu được");
-  const kind = "player";
+  if (room.phase === "turn") return room;
+  // New session from the lobby, after the last question, or for a room from before programs existed; else the next question.
+  const fresh = room.phase === "lobby" || !room.program || room.step + 1 >= questionCount(room.program);
+  const program = fresh ? (await store().getProgram()) ?? DEFAULT_PROGRAM : room.program!;
+  const step = fresh ? 0 : room.step + 1;
+  const kind = locate(program, step)!.kind;
   const picked = await gameOf(kind).pick(new Set(room.used));
-  if (!picked) throw new Error("Admin chưa soạn bộ đề cho phòng chơi");
+  if (!picked) throw new Error(kind === "player" ? "Admin chưa soạn bộ đề cho phòng chơi" : "Không lấy được câu hỏi, thử lại");
   return mutate(code, (r, now) => {
-    if (r.phase === "turn") return;
+    if (r.phase === "turn" || r.game !== room.game) return; // someone already moved the room on
     if (!r.members.length) throw new Error("Chưa có người chơi nào trong phòng");
+    if (fresh) { r.program = program; r.total = {}; }
+    r.step = step;
     r.game += 1; r.phase = "turn"; r.turn = 1; r.deadline = now + TURN_MS;
     r.secret = { kind, key: picked.key, data: picked.secret };
     r.used = [...new Set([...r.used, picked.key])];
@@ -151,9 +164,12 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
   const ended = r.phase === "end";
   const members: MemberView[] = r.members.map((m) => {
     const x = r.res[m.id];
-    return { id: m.id, nickname: m.nickname, answered: (x?.guesses.length ?? 0) >= r.turn, done: !!x?.done, score: x?.score ?? 0, marks: (x?.guesses ?? []).map((g) => (g.ok ? 2 : g.id ? 1 : 0)) };
+    return { id: m.id, nickname: m.nickname, answered: (x?.guesses.length ?? 0) >= r.turn, done: !!x?.done, score: x?.score ?? 0, total: r.total[m.id] ?? 0, marks: (x?.guesses ?? []).map((g) => (g.ok ? 2 : g.id ? 1 : 0)) };
   });
-  if (ended) members.sort((a, b) => b.score - a.score || a.marks.length - b.marks.length);
+  const at = r.program ? locate(r.program, r.step) : null;
+  const finished = ended && !!r.program && r.step + 1 >= questionCount(r.program);
+  if (finished) members.sort((a, b) => b.total - a.total);
+  else if (ended) members.sort((a, b) => b.score - a.score || a.marks.length - b.marks.length);
   const g = r.secret ? gameOf(r.secret.kind) : null;
   const data = r.secret?.data;
   const all = g ? g.labels.length : 0;
@@ -162,6 +178,7 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
   const view: RoomView = {
     code: r.code, phase: r.phase, game: r.game, turn: r.turn, deadline: r.deadline, serverNow: Date.now(),
     hostName: r.hostName ?? "", isHost, isMember: !!viewer && r.members.some((m) => m.id === viewer.id), members,
+    progress: at && r.secret ? { round: at.round, rounds: at.rounds, q: at.q, qs: at.qs, finished } : null,
     me: mine ? { guesses: mine.guesses, score: mine.score, done: mine.done, answered: mine.guesses.length >= r.turn } : null,
     info: g ? { kind: g.kind, name: g.name, input: g.input, labels: g.labels, turns: g.turns } : null,
     clues: g ? g.clues(data, showAll ? all : revealed) : [],
@@ -169,7 +186,13 @@ export async function roomView(raw: RoomRec, viewer: PlayerRec | null): Promise<
     answer: (showAll || isHost) && g ? g.answer(data) : undefined,
   };
   if (g?.choices && r.phase === "turn") view.choices = g.choices();
-  if (isHost && g) view.host = { ...g.hostCells(data), revealed: Math.min(all, revealed) };
+  if (isHost) {
+    const program = r.program ?? (await store().getProgram()) ?? DEFAULT_PROGRAM;
+    view.host = {
+      ...(g ? g.hostCells(data) : { cells: [], step: [] }), revealed: Math.min(all, revealed),
+      program: program.rounds.map((x) => ({ kind: x.kind, name: gameOf(x.kind).name, count: x.count })),
+    };
+  }
   return view;
 }
 

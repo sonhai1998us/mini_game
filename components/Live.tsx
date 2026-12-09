@@ -10,6 +10,7 @@ import { Marks, Wait, initial, useUI } from "./ui";
 interface RoomItem { code: string; phase: string; turn: number; players: number; host: string; updatedAt: number }
 const KEY = "ctba:room";
 const joinUrl = (code: string) => `${location.origin}/?room=${code}`;
+const where = (r: RoomView) => r.progress ? `Vòng ${r.progress.round}/${r.progress.rounds} · Câu ${r.progress.q}/${r.progress.qs}` : "";
 
 function Qr({ text }: { text: string }) {
   const [svg, setSvg] = useState("");
@@ -43,9 +44,9 @@ function Players({ room, meId, title }: { room: RoomView; meId?: string; title?:
           <span className="mini">{initial(m.nickname)}</span>
           <span className="tx">
             <b>{m.nickname}{m.id === meId ? " (bạn)" : ""}</b>
-            <small>{m.done ? `Đúng ở lượt ${m.marks.length}` : playing ? (m.answered ? "Đã trả lời lượt này" : "Đang nghĩ…") : room.phase === "end" ? "Không đoán ra" : "Sẵn sàng"}{m.marks.length ? <Marks marks={m.marks} /> : null}</small>
+            <small>{m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : playing ? (m.answered ? "Đã trả lời lượt này" : "Đang nghĩ…") : room.phase === "end" ? "Không đoán ra" : "Sẵn sàng"}{m.marks.length ? <Marks marks={m.marks} /> : null}</small>
           </span>
-          {room.game > 0 ? <span className="sc">{m.score}</span> : null}
+          {room.game > 0 ? <span className="sc" title="Tổng điểm cả buổi">{m.total + (playing ? m.score : 0)}</span> : null}
         </div>
       )) : <p className="lead" style={{ margin: 0 }}>Chưa có ai vào. Cho mọi người quét mã QR để vào phòng.</p>}
     </div>
@@ -71,7 +72,7 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
               <span style={{ flex: 1 }}><small>{live ? "Đáp án câu này (chỉ chủ phòng thấy)" : "Đáp án câu vừa rồi"}</small><b>{room.answer.name}</b><small>{room.answer.sub}</small></span>
               {live ? <span className={`sec${left <= 5 ? " low" : ""}`} style={{ fontSize: 18 }}>{Math.ceil(left)}s</span> : null}
             </div>
-            <p className="lead" style={{ margin: "12px 0 6px" }}>{live ? `Lượt ${room.turn}/${room.info?.turns ?? 5} · ${answered}/${room.members.length} người đã trả lời · người chơi đang thấy ${h.revealed} gợi ý` : "Câu đã kết thúc"}</p>
+            <p className="lead" style={{ margin: "12px 0 6px" }}>{where(room) ? `${where(room)} · ${room.info?.name} · ` : ""}{live ? `Lượt ${room.turn}/${room.info?.turns ?? 5} · ${answered}/${room.members.length} người đã trả lời · người chơi đang thấy ${h.revealed} gợi ý` : "Câu đã kết thúc"}</p>
             <div className="lbls">{(room.info?.labels ?? []).map((l) => <span key={l}>{l}</span>)}</div>
             <div className="cols">{h.cells.map((c, i) => {
               const step = h.step[i];
@@ -84,15 +85,24 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
             <p className="lead" style={{ margin: 0 }}>Mã phòng</p>
             <div className="code">{room.code}</div>
             <Qr text={joinUrl(room.code)} />
-            <p className="lead" style={{ margin: "0 0 10px" }}>Bạn là chủ phòng: bạn chọn đề và điều khiển ván, không tham gia đoán. Mọi người quét mã để vào phòng.</p>
+            <p className="lead" style={{ margin: "0 0 10px" }}>Bạn là chủ phòng: bạn điều khiển các câu hỏi theo chương trình admin soạn, không tham gia đoán. Mọi người quét mã để vào phòng.</p>
             <button className="btn sec2" onClick={() => ui.openSheet(<Invite code={room.code} />)}>Sao chép link mời</button>
           </div>
         )}
-        <Players room={room} title={room.phase === "end" ? "Kết quả ván" : undefined} />
+        <Players room={room} title={room.progress?.finished ? "Xếp hạng chung cuộc" : room.phase === "end" ? "Kết quả câu (điểm là tổng cả buổi)" : undefined} />
         {between ? (
           <div className="card">
-            <h3>Câu {room.game > 0 ? "tiếp theo" : "đầu tiên"}</h3>
-            <p className="lead" style={{ margin: 0 }}>Câu hỏi được rút ngẫu nhiên, chủ phòng cũng không biết trước.</p>
+            <h3>Chương trình</h3>
+            {(h?.program ?? []).map((x, i) => {
+              const cur = !room.progress?.finished && room.progress?.round === i + 1;
+              return (
+                <div key={i} className={`prow${cur ? " me" : ""}`}>
+                  <span className="mini">{i + 1}</span>
+                  <span className="tx"><b>Vòng {i + 1} · {x.name}</b><small>{x.count} câu{cur ? ` · vừa xong câu ${room.progress!.q}` : ""}</small></span>
+                </div>
+              );
+            })}
+            <p className="lead" style={{ margin: "8px 0 0" }}>{room.progress?.finished ? "Đã chơi hết chương trình. Chơi lại từ đầu sẽ đưa tổng điểm về 0." : "Câu hỏi được rút ngẫu nhiên, chủ phòng cũng không biết trước."}</p>
           </div>
         ) : null}
         <div className="eacts"><button className="btn ghost" onClick={() => void act({ action: "leave" })}>Đóng phòng</button>{room.game > 0 ? <button className="btn sec2" onClick={() => ui.openSheet(<Invite code={room.code} />)}>Mời thêm người</button> : null}</div>
@@ -100,7 +110,7 @@ function HostView({ room, act, busy }: { room: RoomView; act: (b: Record<string,
       <div className="dock">
         {live ? <button className="big" disabled={busy} onClick={() => void act({ action: "skip", game: room.game, turn: room.turn })}>{room.turn < (room.info?.turns ?? 5) ? "Chuyển lượt ngay" : "Kết thúc câu"}</button>
           : <button className="big" disabled={busy || !room.members.length} onClick={() => void act({ action: "start" })}>
-            {!room.members.length ? "Chờ người chơi vào" : `${room.game > 0 ? "Câu tiếp theo" : "Bắt đầu"} với ${room.members.length} người`}
+            {!room.members.length ? "Chờ người chơi vào" : !room.progress ? `Bắt đầu với ${room.members.length} người` : room.progress.finished ? "Chơi lại từ đầu" : "Câu tiếp theo"}
           </button>}
       </div>
     </>
@@ -185,6 +195,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     if (!r) return null;
     return (
       <div className="res">
+        {r.progress?.finished ? <p className="k1">Xếp hạng chung cuộc</p> : null}
         {r.answer ? <div className="av2"><img src={r.answer.img} alt="" /></div> : null}
         <p className="k1">Đáp án câu này là</p>
         <h3>{r.answer?.name}</h3>
@@ -192,13 +203,13 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
           {r.members.map((m, i) => (
             <div key={m.id} className={`prow${m.id === ui.me?.id ? " me" : ""}`} style={{ animationDelay: `${i * 0.05}s` }}>
               <span className={`rk g${i + 1}`}>{i + 1}</span>
-              <span className="tx"><b>{m.nickname}</b><small>{m.done ? `Đúng ở lượt ${m.marks.length}` : "Không đoán ra"}<Marks marks={m.marks} /></small></span>
-              <span className="sc">{m.score}</span>
+              <span className="tx"><b>{m.nickname}</b><small>{m.done ? `Đúng ở lượt ${m.marks.length} · +${m.score}` : "Không đoán ra"}<Marks marks={m.marks} /></small></span>
+              <span className="sc" title="Tổng điểm cả buổi">{m.total}</span>
             </div>
           ))}
         </div>
         <div className="acts">
-          <p className="lead" style={{ margin: 0 }}>Chờ {r.hostName || "chủ phòng"} mở ván mới.</p>
+          <p className="lead" style={{ margin: 0 }}>{r.progress?.finished ? `Hết chương trình. Chờ ${r.hostName || "chủ phòng"} chơi lại từ đầu.` : `Chờ ${r.hostName || "chủ phòng"} mở câu tiếp theo.`}</p>
           <button className="btn sec2" onClick={leave}>Rời phòng</button>
         </div>
       </div>
@@ -226,7 +237,7 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
           deadline={room.phase === "turn" ? room.deadline : null}
           ticking={room.phase === "turn" && !me?.done}
           answer={room.answer}
-          title="???"
+          title={where(room) ? `${room.info?.name} · ${where(room)}` : "???"}
           sub={done ? `${room.answer?.sub ?? ""} · ${me?.score ?? 0} điểm` : ""}
           onExpire={() => void loadRoom(room.code)}
           chips={
@@ -273,13 +284,13 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
           )
         ) : (
           <>
-            <div className="card"><h3>Chơi cùng nhau</h3><p className="lead" style={{ margin: 0 }}>Một người làm chủ phòng: chọn đề từ bộ đề admin soạn sẵn và điều khiển ván, không tham gia đoán. Cả phòng đoán cùng một cầu thủ, lượt chuyển khi mọi người đã trả lời hoặc hết 30 giây.</p></div>
+            <div className="card"><h3>Chơi cùng nhau</h3><p className="lead" style={{ margin: 0 }}>Một người làm chủ phòng: điều khiển các câu hỏi theo chương trình admin soạn sẵn, không tham gia đoán. Cả phòng cùng trả lời một câu, lượt chuyển khi mọi người đã trả lời hoặc hết 30 giây. Điểm cộng dồn cả buổi.</p></div>
             <div className="card">
               <h3>Phòng đang mở</h3>
               {rooms === null ? <p className="lead">Đang tải…</p> : rooms.length ? rooms.map((r, i) => (
                 <div key={r.code} className="prow" style={{ animationDelay: `${i * 0.05}s` }}>
                   <span className="mini">{initial(r.host)}</span>
-                  <span className="tx"><b>Phòng {r.code.toUpperCase()}</b><small>Chủ phòng {r.host} · {r.players} người chơi · {r.phase === "turn" ? `đang chơi lượt ${r.turn}/5` : r.phase === "end" ? "vừa xong ván" : "đang chờ"}</small></span>
+                  <span className="tx"><b>Phòng {r.code.toUpperCase()}</b><small>Chủ phòng {r.host} · {r.players} người chơi · {r.phase === "turn" ? `đang chơi lượt ${r.turn}/5` : r.phase === "end" ? "vừa xong câu" : "đang chờ"}</small></span>
                   <button className="btn" disabled={busy} onClick={() => void join(r.code)}>Vào</button>
                 </div>
               )) : <p className="lead" style={{ margin: "6px 0 0" }}>Chưa có phòng nào. Tạo phòng để làm chủ phòng rồi gọi mọi người vào chơi.</p>}
