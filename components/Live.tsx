@@ -222,6 +222,8 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
     const best = rated ? closestLine(r.members, ratingOf(r)) : null;
     return (
       <div className="res">
+        {/* small and at the top: this sheet opens by itself under the thumb that just tapped the dock button */}
+        <button className="leave-link" onClick={leave}>Rời phòng</button>
         {r.progress?.finished ? <p className="k1">Xếp hạng chung cuộc</p> : null}
         {r.answer ? <div className="av2"><img src={r.answer.img} alt="" /></div> : null}
         <p className="k1">{rated ? "Rating thật là" : "Đáp án câu này là"}</p>
@@ -239,7 +241,6 @@ export default function Live({ joinCode, onJoined }: { joinCode: string | null; 
         </div>
         <div className="acts">
           <p className="lead" style={{ margin: 0 }}>{r.progress?.finished ? `Hết chương trình. Chờ ${r.hostName || "chủ phòng"} chơi lại từ đầu.` : `Chờ ${r.hostName || "chủ phòng"} mở câu tiếp theo.`}</p>
-          <button className="btn sec2" onClick={leave}>Rời phòng</button>
         </div>
       </div>
     );
