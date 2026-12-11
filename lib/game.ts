@@ -80,8 +80,9 @@ export function compare(g: Snap, t: Snap): Cell[] {
   });
 }
 
+// Time only moves a score within its turn's 100-point band (1000–900, 800–700…), so an earlier turn always beats a later one.
 export const points = (turn: number, leftSec: number) =>
-  Math.round(BASE[Math.max(0, Math.min(4, turn - 1))] * (0.5 + 0.5 * Math.max(0, Math.min(30, leftSec)) / 30));
+  Math.round(BASE[Math.max(0, Math.min(4, turn - 1))] - 100 * (1 - Math.max(0, Math.min(30, leftSec)) / 30));
 
 /** Clue cells in column order; null where not yet revealed. */
 export function revealedClues(order: Key[], snap: Snap, count: number): (Cell | null)[] {

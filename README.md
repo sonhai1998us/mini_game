@@ -75,5 +75,5 @@ components/          giao diện (React)
 
 ## Luật tính điểm
 
-Điểm = điểm của lượt (1000, 800, 600, 400, 200) × (50% + 50% × số giây còn lại / 30).
+Điểm = điểm của lượt (1000, 800, 600, 400, 200) − 100 × (1 − số giây còn lại / 30). Mỗi lượt nằm gọn trong dải 100 điểm của nó, nên đúng ở lượt trước luôn cao hơn đúng ở lượt sau.
 Gợi ý gần đúng (vàng): cùng châu lục (quốc tịch), giải cùng quốc gia, tuổi hoặc số áo lệch không quá 2.

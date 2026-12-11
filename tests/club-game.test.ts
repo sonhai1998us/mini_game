@@ -64,3 +64,8 @@ test("choices are the 22 clubs with logos", () => {
   assert.equal(ch.length, 22);
   assert.ok(ch.every((c) => c.id && c.name && c.img.includes("/team/")));
 });
+
+test("points: a late right answer beats an early one in the next turn", () => {
+  assert.equal(points(1, 30), 1000); assert.equal(points(1, 0), 900); assert.equal(points(5, 0), 100);
+  for (let t = 1; t < 5; t++) assert.ok(points(t, 0) > points(t + 1, 30), `turn ${t}`);
+});
